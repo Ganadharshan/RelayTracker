@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.xlsx
+*.pyc
+.env
+.DS_Store
+*.sqlite*
