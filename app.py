@@ -1,0 +1,516 @@
+"""Relay • local follow-up and history workspace."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from io import BytesIO
+from collections import defaultdict
+from zipfile import ZipFile
+import json, re, webbrowser, sys
+from writer import compose
+import openpyxl
+
+
+def day(x):
+    if isinstance(x, datetime):
+        return x.date()
+    if isinstance(x, date):
+        return x
+    try:
+        return date.fromisoformat(str(x))
+    except ValueError:
+        return None
+
+
+def valid(address):
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.example", address or ""))
+
+
+def process(raw, received=(), export=False, options=None, notes=None):
+    with ZipFile(BytesIO(raw)) as archive:
+        if sum(f.file_size for f in archive.infolist()) > 20000000:
+            raise ValueError("Workbook too large")
+    book = openpyxl.load_workbook(BytesIO(raw))
+    if options:
+        for row in book["Settings"].iter_rows():
+            if row[0].value in options:
+                row[1].value = options[row[0].value]
+    notes_by_key = notes or {}
+    completed = []
+    settings = {r[0]: r[1] for r in book["Settings"].values}
+    today = day(settings["Today"])
+    gap, threshold, window = [
+        int(settings[k])
+        for k in (
+            "Days between reminders",
+            "Reminders before escalation",
+            "Heads-up window (days)",
+        )
+    ]
+    if not today or min(gap, threshold) < 1 or window < 0:
+        raise ValueError("Check Settings")
+    contacts = {r[0]: r for r in book["Contacts"].values}
+    sheet = book["Register"]
+    rows = []
+    groups = defaultdict(list)
+    seen = set()
+    for n, r in enumerate(list(sheet.values)[1:], 2):
+        if not any(r):
+            continue
+        (
+            key,
+            project,
+            item,
+            kind,
+            name,
+            org,
+            party,
+            email,
+            owner,
+            asked,
+            due,
+            status,
+            got,
+            count,
+            last,
+            priority,
+            block,
+            notes,
+        ) = r[:18]
+        if not key or key in seen:
+            raise ValueError("Missing or duplicate item identifier")
+        seen.add(key)
+        if key in notes_by_key:
+            notes_text = "\n".join(filter(None, [notes, *notes_by_key.get(key, [])]))
+            sheet.cell(n, 18).value = notes_text
+        if status == "Received" or (status == "Open" and key in received):
+            actual = day(got) if status == "Received" else today
+            if (
+                day(asked)
+                and day(due)
+                and actual
+                and day(asked) <= day(due)
+                and day(asked) <= actual
+            ):
+                completed.append(
+                    dict(
+                        key=key,
+                        name=name,
+                        item=item,
+                        project=project,
+                        start=str(day(asked)),
+                        due=str(day(due)),
+                        actual=str(actual),
+                    )
+                )
+        if status != "Open":
+            continue
+        if key in received:
+            sheet.cell(n, 12).value = "Received"
+            sheet.cell(n, 13).value = today
+            continue
+        issues = []
+        due, asked, last = map(day, (due, asked, last))
+        late = (today - due).days if due else None
+        contact = contacts.get(name)
+        if not due:
+            issues.append("Missing due date")
+        if due and asked and due < asked:
+            issues.append("Due before requested")
+        if not valid(email):
+            issues.append("Missing or invalid email")
+        elif not contact or contact[3] != email or contact[1] != org:
+            issues.append("Contact mismatch")
+        if not owner or not name or not item:
+            issues.append("Incomplete request")
+        if (
+            not isinstance(count, int)
+            or count < 0
+            or bool(count) != bool(last)
+            or (last and last > today)
+        ):
+            issues.append("Check reminder history")
+        if got:
+            issues.append("Open with receipt date")
+        stage = "Review"
+        copy = ""
+        resume = ""
+        if not issues:
+            if late <= 0:
+                stage = "Upcoming" if -late <= window else "Later"
+            elif last and (today - last).days < gap:
+                stage = "Wait"
+                resume = str(last + timedelta(days=gap))
+            elif count >= threshold:
+                stage = "Escalate"
+                if contact[4] and valid(contact[5]):
+                    copy = contact[5]
+                else:
+                    issues.append("Missing escalation contact")
+                if not block:
+                    issues.append("Missing blocking detail")
+            else:
+                stage = "Firm" if count else "Friendly"
+        row = dict(
+            note=sheet.cell(n, 18).value or "",
+            key=key,
+            project=project,
+            item=item,
+            name=name,
+            owner=owner,
+            due=str(due or ""),
+            late=late,
+            count=count,
+            last=str(last or ""),
+            priority=priority,
+            block=block or "",
+            stage=stage,
+            issues=issues,
+            resume=resume,
+            email=email,
+            copy=copy,
+            internal=party == "Internal",
+            asked=str(asked or ""),
+        )
+        rows.append(row)
+        if stage in ("Friendly", "Firm", "Escalate"):
+            groups[name].append(row)
+    if export:
+        out = BytesIO()
+        book.save(out)
+        return out.getvalue()
+    drafts = []
+    for name, items in groups.items():
+        items.sort(key=lambda i: ("Escalate Firm Friendly".index(i["stage"]), i["due"]))
+        first = items[0]
+        stage = first["stage"]
+        owners = list(dict.fromkeys(i["owner"] for i in items))
+        lead, ask = compose(
+            stage, first["internal"], len(items) > 1, any(i["block"] for i in items)
+        )
+        lines = []
+        for i in items:
+            line = f"• {i['project']} — {i['item']} (due {i['due']})"
+            if i["block"]:
+                line += f"\n  Holding up: {i['block']}"
+            if len(owners) > 1:
+                line += f"\n  Requested by {i['owner']}"
+            lines.append(line)
+        body = (
+            f"Hi {name.split()[0]},\n\n{lead}\n\n"
+            + "\n\n".join(lines)
+            + f"\n\n{ask}\n\nThanks,\n"
+            + " and ".join(owners)
+        )
+        subject = (
+            {
+                "Friendly": "Checking in",
+                "Firm": "Delivery date requested",
+                "Escalate": "Escalation",
+            }[stage]
+            + " — "
+            + ", ".join(dict.fromkeys(i["project"] for i in items))
+        )
+        drafts.append(
+            dict(
+                name=name,
+                stage=stage,
+                owners=owners,
+                email=first["email"],
+                copy=first["copy"],
+                lead=lead,
+                ask=ask,
+                lines=lines,
+                subject=subject,
+                body=body,
+                keys=[i["key"] for i in items],
+                hold=any(i["issues"] for i in items),
+            )
+        )
+    return dict(
+        completed=completed,
+        today=str(today),
+        gap=gap,
+        threshold=threshold,
+        window=window,
+        total=len(seen),
+        rows=rows,
+        drafts=drafts,
+    )
+
+
+import hashlib, sqlite3, os, threading
+import intelligence as ai
+
+HOME = Path(os.getenv("RELAY_HOME", str(Path.home() / ".relay")))
+LOCK = threading.RLock()
+ROOT = Path(__file__).parent
+NAMES = [
+    "Days between reminders",
+    "Reminders before escalation",
+    "Heads-up window (days)",
+]
+
+
+def connect():
+    HOME.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(HOME / "work.sqlite")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS work(id TEXT PRIMARY KEY, raw BLOB, state TEXT)"
+    )
+    return db
+
+
+def empty():
+    return dict(version=0, received=[], notes={}, history=[], reviews={}, options={})
+
+
+def current(raw, state):
+    return process(raw, state["received"], False, state["options"], state["notes"])
+
+
+def present(data, state, identity):
+    for d in data["drafts"]:
+        draft = state["reviews"].get(d["name"], {})
+        if draft.get("keys") == d["keys"]:
+            d.update(draft)
+        d.setdefault("status", "Draft")
+        d.setdefault("source", "Local model")
+        rows = [r for r in data["rows"] if r["key"] in d["keys"]]
+        d["checks"] = ai.verify(d, rows, data, d["lead"], d["ask"])
+        d["body"] = (
+            f"Hi {d['name'].split()[0]},\n\n{d['lead']}\n\n"
+            + "\n\n".join(d["lines"])
+            + f"\n\n{d['ask']}\n\nThanks,\n"
+            + " and ".join(d["owners"])
+        )
+    return dict(
+        data,
+        id=identity,
+        version=state["version"],
+        history=state["history"],
+        cloud=ai.enabled(),
+        custom=bool(state["options"]),
+    )
+
+
+def apply(raw, state, p):
+    data = current(raw, state)
+    action = p["action"]
+    name = p.get("name")
+    rows = [r for r in data["rows"] if r["name"] == name]
+
+    def log(message):
+        state["history"].insert(
+            0,
+            dict(
+                time=datetime.now().astimezone().isoformat(timespec="minutes"),
+                message=message,
+            ),
+        )
+
+    if action == "settings":
+        values = [int(p[k]) for k in ("gap", "threshold", "window")]
+        if any(x > 365 or x < 1 for x in values):
+            raise ValueError("Use values between 1 and 365.")
+        state["options"] = dict(zip(NAMES, values))
+        state["reviews"].clear()
+        log(
+            f"Rules changed · {values[0]} days between reminders · escalate after {values[1]} · look ahead {values[2]} days. Drafts reset."
+        )
+    elif action == "defaults":
+        state["options"] = {}
+        state["reviews"].clear()
+        log("Workbook rules restored and drafts reset")
+    elif action == "receive":
+        r = next(i for i in data["rows"] if i["key"] == p["key"])
+        state["received"].append(r["key"])
+        if any(r["key"] in d["keys"] for d in data["drafts"]):
+            state["reviews"].pop(r["name"], None)
+        log(f"Received · {r['key']} · {r['item']} · {data['today']}")
+    elif action in ("analyze", "note"):
+        reply = p["reply"].strip()
+        if not reply or len(reply) > 6000:
+            raise ValueError("Enter a reply up to 6,000 characters.")
+        if action == "analyze":
+            return dict(updates=ai.analyze(reply, rows, p.get("remote", False)))
+        selected = p["selected"]
+        if not selected:
+            raise ValueError("Choose at least one suggestion.")
+        for update in selected:
+            if update not in ai.analyze(reply, rows, False) and not (
+                update["quote"] in reply
+                and ai.matches(update["quote"], rows) == update["key"]
+                and update["kind"]
+                in ["Blocked", "Reported sent", "Other update", "Delivery estimate"]
+            ):
+                raise ValueError("Review the quoted evidence.")
+            key = update["key"]
+            if not key:
+                raise ValueError("Missing item")
+            note = f"{data['today']} · {update['kind']} · {update['quote']}"
+            existing = state["notes"].setdefault(key, [])
+            if note not in existing:
+                existing.append(note)
+                log(f"Reply note · {name} · {key} · {update['kind']}")
+        state["reviews"].pop(name, None)
+    else:
+        d = next(d for d in data["drafts"] if d["name"] == name)
+        rows = [r for r in rows if r["key"] in d["keys"]]
+        if action == "reset":
+            state["reviews"].pop(name, None)
+            log(f"Local draft restored · {name}")
+        else:
+            if action == "generate":
+                generated = ai.rewrite(d, rows)
+                if not isinstance(generated, dict) or not all(
+                    isinstance(generated.get(k), str) for k in ("lead", "ask")
+                ):
+                    raise ValueError("Invalid model output. Draft unchanged.")
+                p["lead"], p["ask"] = generated["lead"], generated["ask"]
+                p["source"] = "OpenAI"
+            lead, ask = p["lead"].strip(), p["ask"].strip()
+            checks = ai.verify(d, rows, data, lead, ask)
+            if action == "check":
+                return dict(checks=checks)
+            if action in ("approve", "generate") and (
+                not all(checks.values()) or d["hold"]
+            ):
+                raise ValueError(
+                    "Check failed. "
+                    + ", ".join(k for k, v in checks.items() if not v)
+                    + ". Draft unchanged."
+                )
+            status = {
+                "approve": "Approved",
+                "skip": "Skipped",
+                "edit": "Draft",
+                "generate": "Draft",
+            }[action]
+            if status == "Approved" and not p.get("confirmed"):
+                raise ValueError("Confirm the wording first.")
+            state["reviews"][name] = dict(
+                lead=lead,
+                ask=ask,
+                status=status,
+                keys=d["keys"],
+                source=p.get("source", "Edited"),
+            )
+            log(
+                f"{status} · {name} · {', '.join(d['keys'])} · {state['reviews'][name]['source']}"
+            )
+    state["version"] += 1
+
+
+def transact(db, path, body):
+    if path == "/load":
+        identity = hashlib.sha256(body).hexdigest()
+        db.execute(
+            "INSERT OR IGNORE INTO work VALUES(?,?,?)",
+            (identity, body, json.dumps(empty())),
+        )
+        p = {}
+    else:
+        p = json.loads(body)
+        identity = p["id"]
+    result = db.execute("SELECT raw,state FROM work WHERE id=?", (identity,)).fetchone()
+    if not result:
+        raise ValueError("Reload the workbook.")
+    raw, state = result[0], json.loads(result[1])
+    if path != "/load" and state["version"] != p["revision"]:
+        raise ValueError("Workbook changed. Reload the original to refresh.")
+    if path == "/ledger":
+        import ledger
+
+        return ledger.run(p, current(raw, state))
+    if path == "/export":
+        return process(raw, state["received"], True, state["options"], state["notes"])
+    if path == "/action":
+        response = apply(raw, state, p)
+        if response is not None:
+            return response
+        db.execute("UPDATE work SET state=? WHERE id=?", (json.dumps(state), identity))
+    return present(current(raw, state), state, identity)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, data, mime, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        filename = {
+            "/": "index.html",
+            "/stats.js": "stats.js",
+            "/dashboard.js": "dashboard.js",
+            "/ui.js": "ui.js",
+        }.get(self.path)
+        if not filename:
+            return self.send_error(404)
+        self.reply(
+            (ROOT / filename).read_bytes(),
+            (
+                "text/html; charset=utf-8"
+                if filename.endswith("html")
+                else "text/javascript; charset=utf-8"
+            ),
+        )
+
+    def do_POST(self):
+        if (
+            self.headers.get("Host") != "127.0.0.1:8765"
+            or self.headers.get("Origin") not in (None, "http://127.0.0.1:8765")
+            or self.headers.get("X-Relay") != "2"
+            or self.path not in ["/load", "/action", "/export", "/ledger"]
+        ):
+            return self.send_error(403)
+        try:
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 5000000:
+                raise ValueError("Use a workbook under five megabytes.")
+            body = self.rfile.read(size)
+            with LOCK:
+                db = connect()
+                try:
+                    with db:
+                        result = transact(db, self.path, body)
+                finally:
+                    db.close()
+            if isinstance(result, bytes):
+                self.reply(
+                    result,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            else:
+                self.reply(json.dumps(result).encode(), "application/json")
+        except ValueError as err:
+            self.reply(str(err).encode(), "text/plain; charset=utf-8", 400)
+        except Exception:
+            self.reply(
+                b"Unable to process this request. Check the workbook, configuration and dependencies.",
+                "text/plain",
+                400,
+            )
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Relay project controls")
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument(
+        "--ledger", help="Absolute path to the shared encrypted Excel file"
+    )
+    args = parser.parse_args()
+    if args.ledger:
+        os.environ["RELAY_LEDGER"] = args.ledger
+    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
+    url = "http://127.0.0.1:8765"
+    print("Open", url, flush=True)
+    if not args.quiet:
+        webbrowser.open(url)
+    server.serve_forever()
