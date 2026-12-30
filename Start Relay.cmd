@@ -1,9 +1,13 @@
 @echo off
 setlocal
-title Relay 3.3 - Project controls
+title Relay
 cd /d "%~dp0" || goto problem
-echo Starting Relay 3.3 from "%CD%"
-if exist ".venv\Scripts\python.exe" goto dependencies
+set "PY=.venv\Scripts\python.exe"
+if not exist "%PY%" goto create
+"%PY%" -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+if errorlevel 1 goto oldpython
+goto packages
+:create
 where py >nul 2>&1
 if errorlevel 1 (
     python -m venv .venv
@@ -11,18 +15,25 @@ if errorlevel 1 (
     py -3 -m venv .venv
 )
 if errorlevel 1 goto problem
-:dependencies
-".venv\Scripts\python.exe" -c "import openpyxl, numpy" >nul 2>&1
+"%PY%" -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+if errorlevel 1 goto oldpython
+:packages
+"%PY%" -c "import openpyxl, numpy" >nul 2>&1
 if errorlevel 1 (
-    echo Installing packages from requirements.txt into the local virtual environment...
-    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+    echo Installing two packages. This happens once.
+    "%PY%" -m pip install -r requirements.txt
     if errorlevel 1 goto problem
 )
-".venv\Scripts\python.exe" app.py
+"%PY%" relay.py
 if errorlevel 1 goto problem
 exit /b 0
+:oldpython
+echo Relay needs Python 3.11 or newer. Install it from python.org,
+echo delete the .venv folder next to this file, then try again.
+pause
+exit /b 1
 :problem
-echo Unable to start Relay. Extract the whole folder and check your Python installation.
-echo See README.md for manual startup.
+echo Relay could not start. Extract the whole folder first and check that
+echo Python 3.11 or newer is installed. README.md has the manual steps.
 pause
 exit /b 1

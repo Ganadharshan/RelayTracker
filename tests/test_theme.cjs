@@ -4,11 +4,11 @@ const assert = require('node:assert/strict')
 const {execFileSync} = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
-const read = file => fs.readFileSync(path.join(__dirname,file),'utf8')
+const read = file => fs.readFileSync(path.join(__dirname,'../public',file),'utf8')
 const project = JSON.parse(execFileSync(process.env.PYTHON || 'python', [
-    '-c', 'import app,json,sys;print(json.dumps(app.present(app.process(app.Path(sys.argv[1]).read_bytes()),app.empty(),"test")))',
+    '-c', 'import sys;sys.path.insert(0,".");from engine import core;import json;print(json.dumps(core.present(core.process(open(sys.argv[1],"rb").read()),core.empty())))',
     path.resolve(process.argv[2])
-], {cwd:__dirname}))
+], {cwd:path.join(__dirname,'..')}))
 
 function create(saved) {
     const dom = new JSDOM(read('index.html'), {
@@ -34,11 +34,16 @@ w.close()
 w=create(preference)
 assert.equal(theme(),'light')
 w.showProject(project)
-assert.equal(w.document.querySelectorAll('#nav [data-tab]').length,8)
+assert.equal(w.document.querySelectorAll('#nav [data-tab]').length,6)
 assert.equal(find('#nav select'),null)
-for(const tab of ['Due soon','Data issues','Activity','Settings','Replies','Overview','Overdue']){
+const heading=()=>find('#heading h1').textContent
+for(const [tab,title] of Object.entries({Activity:'Activity',Settings:'Settings',Replies:'Replies',Overview:'Overview',Drafts:'Emails',Overdue:'Items'})){
     find('[data-tab="'+tab+'"] svg').dispatchEvent(new w.MouseEvent('click',{bubbles:true}))
-    assert.equal(find('#heading h1').textContent,tab)
+    assert.equal(heading(),title)
+}
+for(const [view,total] of [['Due soon',4],['Data issues',5],['Overdue',24]]){
+    find('[data-view="'+view+'"]').click()
+    assert.equal(parseInt(find('#rd-summary').textContent),total)
 }
 const search=find('#rd-search')
 search.value='Avery'
@@ -47,6 +52,9 @@ find('#theme').click()
 assert.equal(theme(),'dark')
 assert.equal(find('#rd-search').value,'Avery')
 assert.equal(find('#rd-summary').textContent,'4 items across 3 projects')
+find('[data-tab="Settings"]').click()
+find('[data-tab="Overdue"]').click()
+assert.equal(find('#rd-search').value,'Avery','filters survive a page change')
 find('[data-tab="Drafts"]').click()
 const editor=find('.mail textarea')
 editor.value='Unsaved changes'
@@ -54,4 +62,4 @@ find('#theme').click()
 assert.equal(find('.mail textarea').value,'Unsaved changes')
 assert.equal(theme(),'light')
 w.close()
-console.log('Passed device theme, saved preference, eight destinations, search and draft preservation.')
+console.log('Passed device theme, saved preference, six destinations and three item views, search and draft preservation.')

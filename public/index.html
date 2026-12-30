@@ -2,25 +2,25 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Relay 3.3 · Project follow-ups</title>
+<title>Relay</title>
 <script>
 const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)')
 let appearance
 try { appearance = localStorage.getItem('relay-theme') } catch {}
 document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'dark' : 'light')
 </script>
-<link rel="stylesheet" href="/design.css?v=3.3">
+<link rel="stylesheet" href="/design.css?v=7">
 </head>
 <body>
 <header>
-  <strong class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 7 16 1l14 6-14 6zm0 4 14 6 14-6v5l-14 6-14-6zm0 9 14 6 14-6v5l-14 6-14-6z"/></svg>Relay <b>3.3</b></strong>
-  <span id="filename">Project follow-ups</span>
+  <strong class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 7 16 1l14 6-14 6zm0 4 14 6 14-6v5l-14 6-14-6zm0 9 14 6 14-6v5l-14 6-14-6z"/></svg>Relay</strong>
+  <span id="filename"></span>
   <div class="actions">
     <button id="open" hidden onclick="$('file').click()">Open Excel</button>
-    <button id="export" hidden onclick="download()">Export Excel ↓</button>
+    <button id="export" hidden onclick="download()">Export Excel</button>
     <button id="theme" type="button" aria-label="Switch to dark mode">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>
-      <span>Dark mode</span>
+      <span class="sr">Dark mode</span>
     </button>
     <input id="file" type="file" accept=".xlsx" hidden>
   </div>
@@ -32,29 +32,23 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
 <div id="start">
   <section class="welcome">
     <div class="intro">
-      <div class="kicker">Project controls &nbsp; / &nbsp; Construction</div>
-      <h1>Project<br><em>follow-ups</em></h1>
-      <p>See who owes what across every site. Review one reminder per person, then record what arrives.</p>
-      <button class="primary" onclick="$('file').click()">Open Excel workbook <span>↗</span></button>
-      <small id="dropHint">Or drop your Project 1 workbook here</small>
+      <h1>Chase what’s late.</h1>
+      <p>Open your project workbook. Relay finds every overdue item and writes one reminder per person for you to approve.</p>
+      <button class="reveal" onclick="$('file').click()"><span>Open Excel workbook</span><span aria-hidden="true">Open Excel workbook <svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span></button>
+      <small id="dropHint">Or drop the workbook here</small>
     </div>
-    <figure class="frontispiece"><div class="scene" aria-hidden="true"></div><figcaption><span>01 &nbsp; / &nbsp; Residential block</span><span>Axonometric study</span></figcaption></figure>
-  </section>
-  <details><summary>Where does my data go?</summary><p>Use fictional records only. Relay saves projects on this computer. You choose whether to share details with a writing model. Relay never sends email.</p></details>
-</div>
-</section>
-<footer hidden id="foot">Approving a draft does not send email. Export Excel to save receipts, notes and settings.</footer>
-</main>
-<div id="toast" hidden role="status"></div>
-<dialog id="decisionDialog" aria-labelledby="decisionTitle"></dialog><dialog id="studio"></dialog>
-<template id="elevation">
-<svg viewBox="0 0 640 560" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+    <figure class="frontispiece"><div class="scene" aria-hidden="true">
+<svg viewBox="0 0 640 606" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
   <defs>
     <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" stroke="currentColor" stroke-width=".7" opacity=".27" fill="none"/></pattern>
     <pattern id="facade" width="42" height="44" patternUnits="userSpaceOnUse">
       <rect width="42" height="44" fill="var(--wall)"/>
       <path d="M0 0H42M0 3H42M0 40H42M1 3V40" fill="none" stroke="currentColor" stroke-width="1"/>
       <path fill="var(--glass)" stroke="currentColor" d="M6 9h30v27H6z"/>
+      <path d="M9 36V12H36M21 9V36M24 9V36M6 17h30" stroke="currentColor" stroke-width=".85" fill="none"/>
+    </pattern>
+    <pattern id="light" width="42" height="44" patternUnits="userSpaceOnUse">
+      <path fill="var(--lamp)" stroke="currentColor" d="M6 9h30v27H6z"/>
       <path d="M9 36V12H36M21 9V36M24 9V36M6 17h30" stroke="currentColor" stroke-width=".85" fill="none"/>
     </pattern>
     <pattern id="balconies" width="80" height="44" patternUnits="userSpaceOnUse">
@@ -67,17 +61,17 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
   </defs>
   <g class="drawing-back">
     <rect x="25" y="25" width="595" height="505" fill="url(#paper)"/>
-    <circle cx="419" cy="218" r="169" fill="var(--disc)"/>
+    <circle class="sun-disc" cx="419" cy="218" r="169" fill="var(--disc)"/>
     <g fill="none" stroke="currentColor" stroke-width=".8" opacity=".65">
-      <path d="M0 458H640M45 36V530M5 331 603 117M55 198 618 402M273 12V535M592 54V532M31 70H612M32 510H612"/>
-      <path d="m38 77 14-14m214 14 14-14m306 14 14-14M38 517l14-14m214 14 14-14m306 14 14-14"/>
+      <path class="survey" pathLength="1" d="M0 458H640M45 36V530M5 331 603 117M55 198 618 402M273 12V535M592 54V532M31 70H612M32 510H612"/>
+      <path class="survey" pathLength="1" d="m38 77 14-14m214 14 14-14m306 14 14-14M38 517l14-14m214 14 14-14m306 14 14-14"/>
     </g>
   </g>
   <g class="drawing-mid" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round">
     <g transform="matrix(1 -.36 0 1 273 118)">
       <rect x="-126" width="126" height="352" fill="url(#facade)"/>
       <path fill="var(--wall)" d="M-126 0V-12H0V0Z"/>
-      <rect x="-126" y="264" width="126" height="88" fill="url(#fins)"/>
+      <rect x="-126" y="264" width="126" height="88" fill="url(#fins)"/><g data-lights="-126,5"></g>
     </g>
     <g transform="matrix(1 .36 0 1 273 118)">
       <rect width="160" height="352" fill="url(#balconies)"/>
@@ -93,11 +87,11 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
     </g>
     <g transform="matrix(1 .36 0 1 452 274)">
       <rect width="126" height="220" fill="url(#facade)"/>
-      <rect width="126" height="220" fill="url(#fins)" opacity=".25"/>
+      <rect width="126" height="220" fill="url(#fins)" opacity=".25"/><g data-lights="0,5"></g>
       <rect y="-10" width="126" height="10" fill="var(--shade)"/>
     </g>
     <g transform="matrix(1 -.36 0 1 201 361)">
-      <rect x="-126" width="126" height="176" fill="url(#facade)"/>
+      <rect x="-126" width="126" height="176" fill="url(#facade)"/><g data-lights="-126,4"></g>
       <rect x="-126" y="-10" width="126" height="10" fill="var(--wall)"/>
     </g>
     <g transform="matrix(1 .36 0 1 201 361)">
@@ -106,5 +100,11 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
     </g>
   </g>
 </svg>
-</template>
-<script defer src="/number-flow.js?v=3.3"></script><script src="/ui.js?v=3.3"></script></body></html>
+</div></figure>
+  </section>
+</div>
+</section>
+</main>
+<div id="toast" hidden role="status"></div>
+<dialog id="decisionDialog" aria-labelledby="decisionTitle"></dialog><dialog id="studio"></dialog>
+<script src="/ui.js?v=7"></script><script src="/scene.js?v=7"></script></body></html>

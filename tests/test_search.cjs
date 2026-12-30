@@ -1,5 +1,5 @@
 // From the project folder, install jsdom@24 for development, then run
-// node test_search.cjs "path/to/Project 1 sample data.xlsx"
+// node tests/test_search.cjs "path/to/Project 1 sample data.xlsx"
 const { JSDOM } = require('jsdom')
 const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
@@ -7,9 +7,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const workbook = path.resolve(process.argv[2])
 const data = JSON.parse(execFileSync(process.env.PYTHON || 'python', [
-    '-c', 'import app,json,sys;print(json.dumps(app.process(app.Path(sys.argv[1]).read_bytes())))',
+    '-c', 'import sys;sys.path.insert(0,".");from engine import core;import json;print(json.dumps(core.process(open(sys.argv[1],"rb").read())))',
     workbook
-], { cwd: __dirname }))
+], { cwd: path.join(__dirname, '..') }))
 const dom = new JSDOM('<main id="view"></main>', {runScripts: 'outside-only'})
 const w = dom.window
 const q = selector => w.document.querySelector(selector)
@@ -18,7 +18,7 @@ Object.assign(w, {
     esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 })
 w.tag = w.esc
-w.eval(fs.readFileSync(path.join(__dirname, 'dashboard.js'), 'utf8'))
+w.eval(fs.readFileSync(path.join(__dirname, '../public/dashboard.js'), 'utf8'))
 w.register()
 const search = q('#rd-search')
 const firstRow = q('tbody tr')
@@ -38,15 +38,11 @@ function select(id, value) {
     q(id).dispatchEvent(new w.Event('change', {bubbles: true}))
 }
 assert.equal(count(), 24)
-// Deliberately omit the input event. Both manual paths must read the field directly.
-search.value = 'Avery'
-q('#rd-submit').click()
-assert.equal(count(), 4)
+// Enter must work even if the browser never sent an input event.
 search.value = 'Daniel'
 search.dispatchEvent(new w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
 assert.equal(count(), 1)
-search.value = ''
-q('#rd-submit').click()
+type('', 24)
 assert.equal(count(), 24)
 for (const query of ['av','ave','aver','avery','avery stone','  AVERY   STONE ']) type(query,4)
 type('avery stone?',0)

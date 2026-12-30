@@ -24,84 +24,84 @@ EXAMPLES = (
         False,
         False,
         False,
-        "I’m checking in on|the overdue item below.|Could you share a quick update?|",
+        "I’m checking in on|the overdue item below.|Could you send me a quick update?|",
     ),
     (
         "Friendly",
         False,
         True,
         True,
-        "I’m checking in on|the overdue items below.|Could you share an update on each item?|That will help us coordinate the work waiting on your input.",
+        "I’m checking in on|the overdue items below.|Could you send me an update on each item?|Other work is waiting on these.",
     ),
     (
         "Friendly",
         True,
         True,
         False,
-        "Quick check on|the overdue items below.|Could you share an update on each item?|",
+        "Quick check on|the overdue items below.|Could you send me an update on each item?|",
     ),
     (
         "Friendly",
         True,
         False,
         True,
-        "Quick check on|the overdue item below.|Could you share a quick update?|That will help us coordinate the work waiting on your input.",
+        "Quick check on|the overdue item below.|Could you send me a quick update?|Other work is waiting on this.",
     ),
     (
         "Firm",
         False,
         False,
         False,
-        "I’m following up again on|the overdue item below.|Please confirm a delivery date.|",
+        "I’m following up because we still need|the overdue item below.|Please confirm a delivery date.|",
     ),
     (
         "Firm",
         False,
         True,
         True,
-        "I’m following up again on|the overdue items below.|Please confirm a delivery date for each item.|That will help us coordinate the work waiting on your input.",
+        "I’m following up because we still need|the overdue items below.|Please confirm a delivery date for each item.|Other work is waiting on these.",
     ),
     (
         "Firm",
         True,
         True,
         False,
-        "Following up on|the overdue items below.|Please confirm a delivery date for each item.|",
+        "We still need|the overdue items below.|Please confirm a delivery date for each item.|",
     ),
     (
         "Firm",
         True,
         False,
         True,
-        "Following up on|the overdue item below.|Please confirm a delivery date.|That will help us coordinate the work waiting on your input.",
+        "We still need|the overdue item below.|Please confirm a delivery date.|Other work is waiting on this.",
     ),
     (
         "Escalate",
         False,
         False,
         True,
-        "I’m escalating|the overdue item below.|Please confirm a delivery date and flag any remaining obstacles.|That will help us coordinate the work waiting on your input.",
+        "I’m escalating because we still need|the overdue item below.|Please confirm a delivery date and tell me what is causing the delay.|Other work is waiting on this.",
     ),
     (
         "Escalate",
         False,
         True,
         False,
-        "I’m escalating|the overdue items below.|Please confirm a delivery date for each item and flag any remaining obstacles.|",
+        "I’m escalating because we still need|the overdue items below.|Please confirm a delivery date for each item and tell me what is causing the delay.|",
     ),
     (
         "Escalate",
         True,
         True,
         True,
-        "We need to resolve|the overdue items below.|Please confirm a delivery date for each item and flag any remaining obstacles.|That will help us coordinate the work waiting on your input.",
+        "We need to resolve|the overdue items below.|Please confirm a delivery date for each item and tell me what is causing the delay.|Other work is waiting on these.",
     ),
     (
         "Escalate",
         True,
         False,
         False,
-        "We need to resolve|the overdue item below.|Please confirm a delivery date and flag any remaining obstacles.|",
+        "We need to resolve|the overdue item below.|Please confirm a delivery date and tell me what is causing the delay.|",
     ),
 )
 
@@ -161,7 +161,8 @@ def held_out_results():
         correct = (
             (("items below" in lead) == many)
             and (("each item" in request) == many)
-            and (("waiting on your input" in request) == blocked)
+            and (("waiting on these" in request) == (blocked and many))
+            and (("waiting on this" in request) == (blocked and not many))
             and (("I’m" not in lead) == internal)
             and (("update" in request) == (stage == "Friendly"))
             and (("delivery date" in request) == (stage != "Friendly"))
@@ -169,7 +170,45 @@ def held_out_results():
                 ("escalating" in lead or "need to resolve" in lead)
                 == (stage == "Escalate")
             )
-            and (("obstacles" in request) == (stage == "Escalate"))
+            and (("causing the delay" in request) == (stage == "Escalate"))
         )
         outcomes.append((stage, internal, many, blocked, correct))
     return tuple(outcomes)
+
+
+def quick_edits(stage, many, we):
+    """Ready-made wording the manager can pick with one click. Not generated."""
+    items = "items" if many else "item"
+    it = "them" if many else "it"
+    each = " for each one" if many else ""
+    i, me, im = ("We", "us", "We’re") if we else ("I", "me", "I’m")
+    choices = {
+        "Friendly": {
+            "Shorter": (f"Checking on the {items} below.", f"Could you send {me} an update{each}?"),
+            "Warmer": (
+                f"I hope you’re doing well. {im} checking in on the {items} below.",
+                f"When you have a moment, could you send {me} an update{each}? Thank you for your help.",
+            ),
+            "More direct": (f"The {items} below {'are' if many else 'is'} overdue.", f"Please send {me} a status update{each}."),
+        },
+        "Firm": {
+            "Shorter": (f"We still need the {items} below.", f"When can we expect {it}?"),
+            "Warmer": (
+                f"{i} appreciate your help on this project. We still need the {items} below.",
+                f"Could you give {me} a delivery date{each} so we can plan around it? Thank you.",
+            ),
+            "More direct": (f"The {items} below {'are' if many else 'is'} overdue and we need {it}.", f"Please reply with a delivery date{each}."),
+        },
+        "Escalate": {
+            "Shorter": (f"{im} escalating because we still need the {items} below.", f"Please confirm a delivery date{each}."),
+            "Warmer": (
+                f"{i}’d like your help. {im} escalating because we still need the {items} below.",
+                f"Could you confirm a delivery date{each} and tell {me} if anything is in the way? Thank you.",
+            ),
+            "More direct": (
+                f"{im} escalating because the {items} below {'are' if many else 'is'} still outstanding.",
+                f"Please reply with a delivery date{each} and the cause of the delay.",
+            ),
+        },
+    }
+    return {name: list(text) for name, text in choices[stage].items()}

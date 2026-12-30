@@ -1,14 +1,13 @@
 """Local writing checks on the unmodified workbook. Run with the workbook path."""
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from collections import Counter
 from copy import deepcopy
-from pathlib import Path
 import json
-import sys
 
-import app
-import intelligence
-import writer
+from engine import core as app, intelligence, writer
 
 
 def run(raw):
@@ -29,7 +28,7 @@ def run(raw):
     assert report["wordingPassed"] == report["drafts"] == 13
     assert report["itemsVerified"] == report["items"] == 18
     assert report["holds"] == 2
-    assert report["probesPassed"] == report["probesTotal"] == 6
+    assert report["probesPassed"] == report["probesTotal"] == 8
     indexed = {r["key"]: r for r in d["rows"]}
     assert Counter(k for letter in d["drafts"] for k in letter["keys"]) == Counter(
         k for k, r in indexed.items() if r["stage"] in writer.STAGES
@@ -55,7 +54,7 @@ def run(raw):
         )
         assert rejected(dict(letter, ask=letter["ask"] + " You promised this."))
         missing = deepcopy(letter)
-        missing["lines"][0] = missing["lines"][0].replace(rows[0]["due"], "")
+        missing["lines"][0] = missing["lines"][0].replace(app.nice(rows[0]["due"]), "")
         assert rejected(missing)
     print(json.dumps(report, indent=2))
 

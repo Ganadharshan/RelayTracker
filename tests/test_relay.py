@@ -1,9 +1,14 @@
-"""Run with python test_relay.py "path to the original workbook"."""
+"""Run with python tests/test_relay.py "path to the original workbook"."""
 
 import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import sys
 from collections import Counter
-from app import process, openpyxl, Path, BytesIO, day
-import writer
+from io import BytesIO
+import openpyxl
+from engine import writer
+from engine.core import day, nice, process
 
 raw = Path(sys.argv[1]).read_bytes()
 d = process(raw)
@@ -38,8 +43,8 @@ assert rows["OI-021"]["stage"] == "Firm"
 for draft in drafts.values():
     for k in draft["keys"]:
         assert all(
-            rows[k][field] in draft["body"]
-            for field in ("project", "item", "due", "block")
+            text in draft["body"]
+            for text in (rows[k]["project"], rows[k]["item"], nice(rows[k]["due"]), rows[k]["block"])
         )
 out = process(raw, ["OI-001"], True)
 after = process(out)

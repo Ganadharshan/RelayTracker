@@ -1,17 +1,18 @@
 """Check real local drafts against an independently read, original Project 1 workbook.
 
-Run python test_register.py "path/to/Project 1 sample data.xlsx".
+Run python tests/test_register.py "path/to/Project 1 sample data.xlsx".
 No live model, mail delivery, database or workbook edits are involved.
 """
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from collections import Counter, defaultdict
 from io import BytesIO
-from pathlib import Path
-import sys
 
 from openpyxl import load_workbook
 
-import app
+from engine import core as app
 
 
 def audit(raw):
@@ -70,7 +71,7 @@ def audit(raw):
             item = r["Item ID"]
             line = draft["lines"][draft["keys"].index(item)]
             assert r["Project"] in line and r["Item"] in line
-            assert r["Date due"].date().isoformat() in line
+            assert app.nice(r["Date due"].date()) in line
             assert not r["Blocking"] or r["Blocking"] in line
             assert len(draft["owners"]) == 1 or r["Requested by"] in line
             assert draft["body"].count(line) == 1
@@ -84,7 +85,7 @@ def audit(raw):
         )
         state = app.empty()
         if draft["hold"]:
-            assert "Contacts row" in draft["fix"]
+            assert "Contacts" in draft["fix"]
             try:
                 app.apply(raw, state, request)
             except ValueError:

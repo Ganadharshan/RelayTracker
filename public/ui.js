@@ -1,0 +1,599 @@
+const $ = id => document.getElementById(id)
+const esc = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", "&#39;")
+const tag = t => '<span class="tag ' + esc(t) + '">' + esc(typeof stageName === 'function' ? stageName(t) : t) + '</span>'
+const revealButton = (text, id) => `<button class="reveal" id="${id}"><span>${esc(text)}</span><span aria-hidden="true">${esc(text)} <svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span></button>`
+let data, tab = 'Overview',
+    timer, pair = [],
+    replyUpdates = [],
+    pending = false
+
+// The engine stores nothing. This page holds the workbook, and the browser
+// remembers your decisions for each file.
+let workbook = null
+const hosted = !['127.0.0.1', 'localhost'].includes(location.hostname)
+
+function notify(message, undo) {
+    const toast = $('toast')
+    toast.textContent = message
+    if (undo) {
+        const button = document.createElement('button')
+        button.textContent = 'Undo'
+        button.onclick = undo
+        toast.append(button)
+    }
+    toast.hidden = false
+    clearTimeout(timer)
+    timer = setTimeout(() => toast.hidden = true, undo ? 8000 : 4800)
+}
+
+async function call(op, payload = {}, book = workbook) {
+    let r
+    try {
+        r = await fetch('/api', {
+            method: 'POST',
+            headers: {'X-Relay': '3', 'Content-Type': 'application/json'},
+            body: JSON.stringify({...payload, op, file: book.file, state: book.state})
+        })
+    } catch {
+        throw Error(hosted ? 'No connection. Try again.' : 'Relay has stopped. Start it again, then reopen the workbook.')
+    }
+    if (!r.ok) throw Error(r.status === 413 ? 'Use a workbook under 3 MB.' : r.status >= 500 ? 'Relay took too long to answer. Try again.' : await r.text())
+    return op === 'export' ? r.blob() : r.json()
+}
+
+function saved(key) {
+    try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
+}
+
+function keep(state) {
+    workbook.state = state
+    try { localStorage.setItem(workbook.key, JSON.stringify(state)) } catch {}
+}
+
+async function change(payload) {
+    const other = saved(workbook.key)
+    if (other && other.version > workbook.state.version) throw Error('This workbook changed in another tab. Open it again here.')
+    const next = await call('action', payload)
+    keep(next.state)
+    return next.view
+}
+
+async function readFile(f) {
+    if (f.size > 3000000) throw Error('Use a workbook under 3 MB.')
+    const bytes = new Uint8Array(await f.arrayBuffer())
+    let text = ''
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768))
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    const key = 'relay-' + Array.from(hash, b => b.toString(16).padStart(2, '0')).join('')
+    return {file: btoa(text), key, state: saved(key)}
+}
+
+async function loadFile(f) {
+    if (!f || pending) return
+    if (edits.size && !confirm('Opening a workbook discards your unsaved edits. Continue?')) return
+    pending = true
+    try {
+        notify('Opening workbook…')
+        const book = await readFile(f)
+        const [next] = await Promise.all([call('load', {}, book), lazy('dashboard')])
+        $('toast').hidden = true
+        compare = false
+        edits.clear()
+        workbook = book
+        keep(next.state)
+        data = next.view
+        pair = []
+        draftReply = {name: '', text: ''}
+        projectDesk.clear()
+        $('filename').textContent = f.name
+        $('export').hidden = false
+        go('Overview')
+        if (next.state.version) notify('Picked up where you left off. To begin again, use Start over in Activity.')
+    } catch (e) {
+        notify(e.message)
+    } finally {
+        pending = false
+    }
+}
+$('file').onchange = e => {
+    loadFile(e.target.files[0])
+    e.target.value = ''
+}
+async function download() {
+    try {
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(await call('export'))
+        link.download = 'Relay-updated.xlsx'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000)
+    } catch (e) {
+        notify(e.message)
+    }
+}
+async function act(payload, message, undo) {
+    if (pending) return
+    pending = true
+    document.body.style.cursor = 'progress'
+    try {
+        const affected = payload.key && data.drafts.find(d => d.keys.includes(payload.key))
+        const before = data.rows.filter(r => r.late > 0).length
+        data = await change(payload)
+        // Keep words typed while the request was running.
+        const typed = edits.get(payload.name)
+        if (typed && (!('lead' in payload) || payload.action === 'reset' || ['lead', 'ask', 'subject', 'extra'].every(k => typed[k] === payload[k]))) edits.delete(payload.name)
+        if (['settings', 'defaults', 'restart'].includes(payload.action)) edits.clear()
+        if (affected) edits.delete(affected.name)
+        const y = window.scrollY
+        render()
+        window.scrollTo(0, y)
+        if (document.activeElement === document.body) $('heading').querySelector('h1').focus({preventScroll: true})
+        const after = data.rows.filter(r => r.late > 0).length
+        if (payload.key && after !== before) message += '. Overdue: ' + before + ' → ' + after
+        notify(message, undo)
+        return true
+    } catch (e) {
+        notify(e.message)
+    } finally {
+        pending = false
+        document.body.style.cursor = ''
+    }
+}
+
+const modules = {}
+
+function lazy(name) {
+    if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = '/' + name + '.js?v=7';
+        script.onload = resolve
+        script.onerror = () => {
+            delete modules[name];
+            reject(Error('Unable to load this tool. Please try again.'))
+        }
+        document.head.append(script)
+    })
+    return modules[name]
+}
+async function startWriter(n, config = false) {
+    try {
+        await lazy('studio')
+        if (tab === 'Drafts' && data.drafts[n]) openWriter(n, config)
+    } catch (e) {
+        notify(e.message)
+    }
+}
+let compare = false
+
+function go(t) {
+    tab = t
+    $('toast').hidden = true
+    const byNav = $('nav').contains(document.activeElement)
+    render()
+    window.scrollTo(0, 0)
+    const target = byNav ? $('nav').querySelector('[aria-current]') : $('heading').querySelector('h1')
+    target.focus({preventScroll: true})
+}
+
+function updateTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark'
+    $('theme').title = dark ? 'Switch to light mode' : 'Switch to dark mode'
+    $('theme').setAttribute('aria-label', $('theme').title)
+    $('theme').querySelector('span').textContent = dark ? 'Light mode' : 'Dark mode'
+}
+$('theme').onclick = () => {
+    appearance = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = appearance
+    try { localStorage.setItem('relay-theme', appearance) } catch {}
+    updateTheme()
+}
+systemDark?.addEventListener?.('change', e => {
+    if (!appearance) {
+        document.documentElement.dataset.theme = e.matches ? 'dark' : 'light'
+        updateTheme()
+    }
+})
+updateTheme()
+const symbols = {
+    Overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    Overdue:'M8 6h13M8 12h13M8 18h13 M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+    Drafts:'M3 5h18v14H3z M3 7l9 6 9-6',
+    Replies:'M9 5 3 11l6 6v-4c6 0 9 1 12 6 0-8-4-11-12-11z',
+    Activity:'M4 5v5h5M4 10a8.5 8.5 0 1 1 1 7 M12 7v5l4 2',
+    Settings:'M3 7h5m4 0h9M3 17h9m4 0h5 M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+}
+// Overdue, due soon and data issues are three views of one Items page.
+const itemViews = ['Overdue', 'Due soon', 'Data issues']
+const pageName = name => itemViews.includes(name) ? 'Items' : name === 'Drafts' ? 'Emails' : name
+
+function navigation() {
+    document.body.classList.add('workspace')
+    $('nav').hidden = $('open').hidden = false
+    const left = data.drafts.filter(d => d.status === 'Draft' && ready(d)).length
+    const counts = {Overdue: data.rows.filter(r => r.late > 0).length, Drafts: left}
+    const spoken = {Overdue: 'overdue', Drafts: 'to review'}
+    const page = itemViews.includes(tab) ? 'Overdue' : tab
+    $('nav').innerHTML = [['Overview', 'Overdue', 'Drafts', 'Replies'], ['Activity', 'Settings']].map(items => `<div class="nav-set">${items.map(name => `
+        <button data-tab="${name}" ${name === page ? 'aria-current="page"' : ''}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[name]}"/></svg>
+          ${pageName(name)}${counts[name] ? `<span>${counts[name]}<i class="sr"> ${spoken[name]}</i></span>` : ''}
+        </button>`).join('')}</div>`).join('')
+    $('nav').onclick = e => {
+        const button = e.target.closest('[data-tab]')
+        if (button) go(button.dataset.tab)
+    }
+    $('heading').innerHTML = `<div class="spread"><h1 tabindex="-1" ${tab==='Overview'?'class="sr"':''}>${pageName(tab)}</h1>${meta('Today is ' + shortDate(data.today) + ', ' + data.today.slice(0, 4), data.rows.length + ' of ' + data.total + ' items open', data.custom && 'Your rules: ' + data.gap + ' days between reminders')}</div>`
+}
+
+function render() {
+    navigation()
+    if (tab == 'Overview') {
+        const due = queue().filter(d => d.status === 'Draft' && ready(d))
+        dashboard(due.length)
+        $('nextTask').onclick = () => {
+            if (due.length) {
+                pair = [(due.find(x => x.stage == 'Friendly') || due[0]).name];
+                compare = false;
+                go('Drafts')
+            } else go('Data issues')
+        }
+    } else if (tab == 'Drafts') cards()
+    else if (tab == 'Replies') replies()
+    else if (tab == 'Settings') settings()
+    else if (tab == 'Activity') activity()
+    else register()
+}
+
+function activity() {
+    $('view').innerHTML = `<div class="grid"><section class="panel"><h2>What you did</h2>
+      ${data.history.map(h=>`<p class="event"><time>${esc(h.time.replace('T', ' ').slice(0, 16))}</time>${esc(h.message)}</p>`).join('')||'<p class="muted">Nothing yet.</p>'}</section>
+      <div class="rd"><section class="panel"><h2>Marked received</h2>
+      ${data.received.map((r,i)=>`<div class="source"><div><b>${esc(r.item)}</b>${meta(r.key, r.name)}</div><button data-undo="${i}">Undo</button></div>`).join('')||'<p class="muted">Nothing yet.</p>'}</section>
+      <section class="panel"><h2>Marked as sent</h2>
+      ${data.sent.map((s,i)=>`<div class="source"><div><b>${esc(s.name)}</b><small>${esc(s.keys.join(', '))}</small></div><button data-unsend="${i}">Undo</button></div>`).join('')||'<p class="muted">Nothing yet.</p>'}</section>
+      <section class="panel"><h2>Start over</h2><p class="muted">Clear every approval, sent mark, receipt, note and rule change. Your Excel file stays as it is.</p>
+      <button id="restart">Start over</button></section></div></div>`
+    $('view').querySelectorAll('[data-undo]').forEach(b => b.onclick = () => act({action: 'unreceive', key: data.received[b.dataset.undo].key}, 'Back on the open list'))
+    $('view').querySelectorAll('[data-unsend]').forEach(b => b.onclick = () => act({action: 'unsend', name: data.sent[b.dataset.unsend].name}, 'Sent mark removed'))
+    $('restart').onclick = () => confirmDecision('Start over?', 'This clears every approval, receipt, note and rule change you made for this workbook. It cannot be undone.', 'Start over', () => {
+        pair = []
+        act({action: 'restart'}, 'Back to the original workbook')
+    })
+}
+
+function confirmDecision(title, description, actionText, commit) {
+    const modal=$('decisionDialog')
+    modal.innerHTML=`<form method="dialog">
+      <h2 id="decisionTitle">${esc(title)}</h2>
+      <p>${esc(description)}</p>
+      <div class="line"><button value="cancel" autofocus>Cancel</button>
+      <button class="primary" value="confirm">${esc(actionText)}</button></div>
+    </form>`
+    modal.returnValue=''
+    modal.onclose=()=>{
+        if(modal.returnValue==='confirm')commit()
+        modal.onclose=null
+    }
+    modal.showModal()
+}
+
+function receipt(key) {
+    const r = data.rows.find(i => i.key == key)
+    const draft = data.drafts.find(d => d.keys.includes(key))
+    const undo = () => act({action: 'unreceive', key}, key + ' is back on the open list')
+    const commit = () => act({action: 'receive', key}, key + ' received', undo)
+    if (!draft || !edits.has(draft.name)) return commit()
+    confirmDecision('Mark received?', 'Relay will rebuild the email to ' + draft.name + ', and your unsaved edits to it will be lost.', 'Mark received', commit)
+}
+
+function settings() {
+    $('view').innerHTML = `<div class="grid"><div class="panel"><h2>Reminder rules</h2><form id="rules">${[['gap','Days between reminders'],['threshold','Reminders before escalation'],['window','Heads-up window in days']].map(([k,t])=>'<label>'+t+'<input id="'+k+'" type="number" min="'+(k==='window'?0:1)+'" max="365" required value="'+data[k]+'"></label>').join('')}
+ <div class="line"><button class="primary">Apply rules</button><button type="button" onclick="changeRules(true)">Restore workbook rules</button></div></form><p class="muted">New rules rebuild every email and clear approvals.</p></div></div>`
+    $('rules').onsubmit = e => {
+        e.preventDefault();
+        changeRules(false)
+    }
+}
+
+function changeRules(reset) {
+    const payload = {
+        action: reset ? 'defaults' : 'settings',
+        gap: $('gap').value,
+        threshold: $('threshold').value,
+        window: $('window').value
+    }
+    confirmDecision(reset ? 'Restore the workbook rules?' : 'Apply these rules?', 'Relay will rebuild every draft and clear current approvals.', reset ? 'Restore rules' : 'Apply rules', () => {
+        pair = []
+        act(payload, reset ? 'Workbook rules restored' : 'Rules updated')
+    })
+}
+
+function review(name) {
+    if (!compare) pair = [name]
+    else pair = [name, ...pair.filter(n => n !== name)].slice(0, 2)
+    go('Drafts')
+}
+
+const edits = new Map()
+
+// Most serious stage first, in the same order everywhere on the Drafts page.
+const stageOrder = ['Escalate', 'Firm', 'Friendly']
+const queue = () => stageOrder.flatMap(s => data.drafts.filter(d => d.stage === s))
+const ready = d => !d.hold && Object.values(d.checks).every(Boolean)
+
+function nextDraft() {
+    const ordered = queue()
+    const current = ordered.findIndex(d => d.name === pair[0])
+    const next = [...ordered.slice(current + 1), ...ordered.slice(0, Math.max(current, 0))].find(d => d.status === 'Draft' && ready(d))
+    if (!next) return notify('That was the last one.')
+    review(next.name)
+}
+
+// Show the actual batch results separately from each manager's edits.
+function evidence() {
+    const q=data.quality
+    const cells=[
+      [q.wordingPassed,q.drafts,'Drafts match their stage','Before any edits'],
+      [q.itemsVerified,q.items,'Items match the workbook','Item, project, date, blocked work'],
+      [q.heldOutPassed,q.heldOutTotal,'Unseen cases written correctly','Kept out of the writer’s training'],
+      [q.probesPassed,q.probesTotal,'Planted errors caught','Test sentences, not your data']
+    ]
+    return `<details class="evidence"><summary>How well does the writer do?</summary>
+    <div class="metrics">${cells.map(([n,total,title,explain])=>`<div><strong>${total?n+' / '+total:'—'}</strong><b>${title}</b><small>${explain}</small></div>`).join('')}</div></details>`
+}
+
+async function copyApproved(n) {
+    const d=data.drafts[n]
+    if(d.status!=='Approved'||d.hold||!Object.values(d.checks).every(Boolean))return
+    const text=['From: '+d.owners.join(' and '),'To: '+d.email,d.copy?'Copy: '+d.copy:'','Subject: '+d.subject].filter(Boolean).join('\n')+'\n\n'+d.body
+    try{
+        await navigator.clipboard.writeText(text)
+        notify('Approved draft copied. Nothing sent.')
+    }catch{
+        const copy=$('copy'+n)
+        copy.hidden=false
+        copy.value=text
+        copy.focus()
+        copy.select()
+        notify('Use your keyboard to copy the selected text.')
+    }
+}
+
+function resizeLetters() {
+    for(const field of document.querySelectorAll('.mail textarea:not([hidden])')){
+        field.style.height='auto'
+        field.style.height=Math.max(42,field.scrollHeight+3)+'px'
+    }
+}
+
+function cards() {
+    const ds = data.drafts
+    if (!ds.length) {
+        $('view').innerHTML = '<div class="panel">No emails to write. Nothing overdue is ready for a reminder.</div>';
+        return
+    }
+    const names = ds.map(d => d.name)
+    pair = pair.filter(n => names.includes(n))
+    for (let s of ['Friendly', 'Firm', ...ds.map(d => d.stage)]) {
+        if (pair.length >= 2) break
+        if (pair.length && ds.find(d => d.name === pair[0]).stage === s && ds.some(d => d.stage !== s)) continue
+        let option = ds.find(d => d.stage == s && !pair.includes(d.name))
+        if (option) pair.push(option.name)
+    }
+    const open = ds.filter(d => !d.hold)
+    const reviewed = open.filter(d => d.status !== 'Draft').length
+    const held = ds.length - open.length
+    const sent = data.sent.length
+    const connected = typeof connection !== 'undefined' && connection
+    const opened = $('view').querySelector('.evidence')?.open
+    const state = d => d.hold ? 'On hold' : d.status === 'Draft' ? '' : d.status
+    const shown = pair.slice(0, compare ? 2 : 1)
+    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])},true)">${connected?'OpenAI settings':'Connect OpenAI'}</button>${connected?'<button class="rewrite" onclick="writeAll()">Write all with OpenAI</button>':''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
+    <div class="${compare?'grid compare':'desk'}">${compare?'':`<div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
+        const list=ds.filter(d=>d.stage===s)
+        return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===pair[0]?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
+    }).join('')}</div>`}` + shown.map((name, j) => {
+        const n = names.indexOf(name),
+            d = ds[n],
+            locked = d.status != 'Draft',
+            buffer = edits.get(name) || d,
+            edited = edits.has(name),
+            passed = Object.values(d.checks).filter(Boolean).length
+        return `<article class="panel mail"><div class="spread">${compare?`<select aria-label="Compare recipient ${j+1}" onchange="choosePerson(${j},+this.value)">${queue().map(x=>`<option value="${names.indexOf(x.name)}" ${x.name===name?'selected':''}>${esc(x.name)}${state(x)?' ('+state(x).toLowerCase()+')':''}</option>`).join('')}</select>`:`<h2>${esc(d.name)}</h2>`}${tag(d.stage)}</div>
+ <dl><dt>To</dt><dd>${esc(d.email)}</dd>${d.copy?`<dt>Copy</dt><dd>${esc(d.copyName)}, ${esc(d.copy)}</dd>`:''}<dt>From</dt><dd>${esc(d.owners.join(' and '))}</dd><dt>Subject</dt><dd>${locked?`<b>${esc(d.subject)}</b>`:`<input id="subject${n}" aria-label="Subject" maxlength="150" value="${esc(buffer.subject??d.subject)}" oninput="dirty(${n})">`}</dd></dl>
+ ${locked?'':`<div class="quick" role="group" aria-label="Quick edits"><span>Change the wording</span>${Object.keys(d.quick).map(q=>`<button onclick="quickEdit(${n},'${q}')">${q}</button>`).join('')}<button id="addNote${n}" ${buffer.extra?'hidden':''} onclick="openNote(${n})">Add a note</button></div>`}
+ ${d.hold?'<p class="warn">On hold. '+esc(d.fix)+'</p>':''}
+ <div class="letter"><p>Hi ${esc(name.split(' ')[0])},</p>
+ <textarea aria-label="Opening" id="lead${n}" ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.lead)}</textarea>
+ <div class="facts">${esc(d.lines.join('\n\n'))}</div>
+ <textarea aria-label="Request" id="ask${n}" ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.ask)}</textarea>
+ <textarea aria-label="Your note" id="extra${n}" maxlength="400" placeholder="Add a sentence of your own" ${buffer.extra?'':'hidden'} ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.extra||'')}</textarea>
+ ${d.copying?`<p>${esc(d.copying)}</p>`:''}<p>Thanks,<br>${esc(d.owners.join(' and '))}</p></div>
+ <details ${passed<6?'open':''}><summary id="checkLabel${n}">${passed} of 6 checks passed</summary><div id="checks${n}" class="checklist">${checks(d.checks, d.tips)}</div><small>Wording from ${esc(d.source === 'Built-in writer' ? 'the built-in writer' : d.source === 'Edited' ? 'your edits' : d.source === 'Quick edit' ? 'a quick edit' : d.source)}. Item details come from the workbook and stay fixed.</small></details>
+ <details><summary>${d.keys.length===1?'Item in this email':d.keys.length+' items in this email'}</summary>${data.rows.filter(i=>d.keys.includes(i.key)).map(i=>`<div class="source"><div><b>${esc(i.item)}</b><small>${esc(i.key)}, Register row ${i.registerRow}. ${esc(i.reason)}</small>${i.note?`<small>Note: ${esc(i.note)}</small>`:''}</div><button onclick="receipt(data.rows[${data.rows.indexOf(i)}].key)">Mark received</button></div>`).join('')}</details>
+ <div class="line mail-actions">${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>${connected?`<button class="rewrite" ${d.hold?'disabled':''} onclick="startWriter(${n})">Rewrite with OpenAI</button>`:''}`}</div></article>`
+    }).join('') + '</div>' + evidence()
+    $('view').querySelector('.queue')?.addEventListener('click', e => {
+        const button = e.target.closest('[data-person]')
+        if (!button) return
+        choosePerson(0, +button.dataset.person)
+        $('view').querySelector('.queue [aria-current]')?.focus({preventScroll: true})
+    })
+    if (opened) $('view').querySelector('.evidence').open = true
+    resizeLetters()
+    for (const [name, edit] of [...edits]) {
+        const n = names.indexOf(name)
+        if ($('approve' + n)) {
+            $('lead' + n).dataset.original = JSON.stringify([edit.lead, edit.ask])
+            $('lead' + n).dataset.writer = edit.source
+            dirty(n)
+        }
+    }
+}
+
+function choosePerson(j, n) {
+    if (pair.includes(data.drafts[n].name)) pair.reverse();
+    else pair[j] = data.drafts[n].name;
+    cards()
+}
+
+function checks(set, tips = []) {
+    return Object.entries(set).map(([k, v]) => '<span class="' + (v ? 'good' : 'warn') + '">' + (v ? '✓ ' : '✕ ') + esc(k) + '</span>').join('')
+        + tips.map(t => '<strong class="tip">' + esc(t) + '</strong>').join('')
+}
+
+function draftPayload(n, action) {
+    let d = data.drafts[n],
+        lead = $('lead' + n).value,
+        ask = $('ask' + n).value,
+        subject = $('subject' + n)?.value ?? d.subject,
+        extra = $('extra' + n).value
+    return {
+        action,
+        name: d.name,
+        lead,
+        ask,
+        subject,
+        extra,
+        source: $('lead' + n).dataset.original === JSON.stringify([lead, ask]) ? $('lead' + n).dataset.writer : lead == d.lead && ask == d.ask ? d.source : 'Edited'
+    }
+}
+const delays = {}
+
+function dirty(n) {
+    resizeLetters()
+    const button = $('approve' + n),
+        pane = $('checks' + n),
+        label = $('checkLabel' + n),
+        payload = draftPayload(n, 'check'),
+        d = data.drafts[n],
+        changed = ['lead', 'ask', 'subject', 'extra'].some(k => payload[k] !== (d[k] || ''))
+    if (changed) edits.set(payload.name, payload)
+    else edits.delete(payload.name)
+    $('save' + n).hidden = !changed
+    $('reset' + n).hidden = !changed && d.source === 'Built-in writer'
+    label.textContent = 'Checking…'
+    button.disabled = true
+    clearTimeout(delays[n])
+    delays[n] = setTimeout(async () => {
+        if (!button.isConnected) return
+        const current = () => button.isConnected && ['lead', 'ask', 'subject', 'extra'].every(k => payload[k] === $(k + n).value)
+        try {
+            const res = await call('action', payload)
+            if (!current()) return
+            const passed = Object.values(res.checks).filter(Boolean).length
+            pane.innerHTML = checks(res.checks, res.tips)
+            label.textContent = passed + ' of 6 checks passed' + (changed ? ', unsaved edits' : '')
+            if (passed < 6) pane.closest('details').open = true
+            button.disabled = passed < 6 || d.hold
+        } catch (e) {
+            if (!current()) return
+            label.textContent = 'Could not check this wording'
+            pane.innerHTML = '<span class="warn">' + esc(e.message) + '</span><button type="button">Check again</button>'
+            pane.querySelector('button').onclick = () => dirty(n)
+            pane.closest('details').open = true
+        }
+    }, 250)
+}
+
+function quickEdit(n, name) {
+    const [lead, ask] = data.drafts[n].quick[name]
+    $('lead' + n).value = lead
+    $('ask' + n).value = ask
+    $('lead' + n).dataset.original = JSON.stringify([lead, ask])
+    $('lead' + n).dataset.writer = 'Quick edit'
+    dirty(n)
+}
+
+function openNote(n) {
+    $('addNote' + n).hidden = true
+    $('extra' + n).hidden = false
+    resizeLetters()
+    $('extra' + n).focus()
+}
+
+function markSent(n) {
+    const name = data.drafts[n].name
+    act({action: 'send', name}, 'Recorded. ' + name + ' moves to Waiting for ' + data.gap + ' days', () => act({action: 'unsend', name}, 'Sent mark removed'))
+}
+
+function decision(n, action) {
+    const p = draftPayload(n, action), d = data.drafts[n]
+    if (action === 'approve') return act({...p, confirmed: true}, 'Approved. Nothing was sent.', () => {
+        const again = data.drafts.findIndex(x => x.name === d.name)
+        if (tab === 'Drafts' && $('lead' + again)) decision(again, 'edit')
+        else act({...p, action: 'edit'}, 'Reopened')
+    })
+    if (action === 'reset') {
+        return confirmDecision('Reset the wording?', 'This replaces your wording with the built-in version.', 'Reset wording', () => act(p, 'Wording reset'))
+    }
+    act(p, action === 'skip' ? 'Skipped' : d.status === 'Draft' ? 'Edits saved' : 'Reopened')
+}
+
+let draftReply = {name: '', text: ''}
+
+function replies() {
+    const names = [...new Set(data.rows.map(i => i.name))].sort()
+    $('view').innerHTML = `<div class="grid"><section class="panel"><h2>Paste a reply</h2>
+ <label>From<select id="person">${names.map(n=>`<option ${n===draftReply.name?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label>Reply<textarea id="reply" rows="8" maxlength="6000" placeholder="The grading plan will be ready Thursday.">${esc(draftReply.text)}</textarea></label>
+ <div class="line"><button class="primary" onclick="analyzeReply(false)">Suggest updates</button>${typeof connection!=='undefined'&&connection?'<button onclick="analyzeReply(true)">Suggest with OpenAI</button>':''}</div></section>
+ <section class="panel"><h2>Suggested notes</h2><div id="suggestions"></div></section></div>`
+    $('reply').oninput = $('person').onchange = () => {
+        draftReply = {name: $('person').value, text: $('reply').value}
+        clearSuggestions()
+    }
+    clearSuggestions()
+}
+
+function clearSuggestions() {
+    replyUpdates = [];
+    $('suggestions').textContent = 'Suggestions appear here for you to confirm.'
+}
+
+async function analyzeReply(remote) {
+    let reply = $('reply').value,
+        name = $('person').value,
+        pane = $('suggestions')
+    pane.textContent = 'Reading the reply…'
+    try {
+        const res = remote
+            ? await call('model', {task: 'reply', config: connection, reply, name})
+            : await call('action', {action: 'analyze', reply, name})
+        if (!pane.isConnected || $('reply').value != reply || $('person').value != name) return
+        replyUpdates = res.updates
+        pane.innerHTML = replyUpdates.map((u, i) => `<div class="info"><label><input type="checkbox" id="update${i}" checked> ${esc(u.kind)}: ${esc(data.rows.find(r=>r.key==u.key).item)}</label><small>${esc(u.key)}: “${esc(u.quote)}”</small></div>`).join('') + (replyUpdates.length ? '<button class="primary" onclick="saveNotes()">Save as notes</button>' : 'No clear match. Name the item or its ID, or update the workbook yourself.')
+    } catch (e) {
+        pane.textContent = e.message
+    }
+}
+
+async function saveNotes() {
+    const name = $('person').value
+    const selected = replyUpdates.filter((u, i) => $('update' + i).checked)
+    const draft = data.drafts.find(d => d.name === name && selected.some(u => d.keys.includes(u.key)))
+    if (draft && edits.has(name) && !confirm('Saving this note discards your unsaved edits to ' + name + '. Continue?')) return
+    if (!draft && edits.has(name)) {
+        const typed = edits.get(name)
+        if (await act({action: 'note', name, reply: $('reply').value, selected}, 'Note saved')) edits.set(name, typed)
+        return
+    }
+    await act({action: 'note', name, reply: $('reply').value, selected}, 'Note saved. See it under History on the item.')
+}
+
+window.addEventListener('resize',resizeLetters)
+document.addEventListener('dragover', e => {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    document.body.classList.add('dropping')
+})
+document.addEventListener('dragleave', e => {
+    if (!e.relatedTarget) document.body.classList.remove('dropping')
+})
+document.addEventListener('drop', e => {
+    if (!e.dataTransfer?.files.length) return
+    e.preventDefault()
+    document.body.classList.remove('dropping')
+    loadFile(e.dataTransfer.files[0])
+})
+window.addEventListener('beforeunload', e => {
+    if (edits.size) e.preventDefault()
+})
