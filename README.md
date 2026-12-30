@@ -37,11 +37,20 @@ If something in the workbook is missing or wrong, Relay doesn't guess. Omar has 
 
 Out of the box, a small neural network picks the opening and the request. It learned from 12 emails written for this project and runs without an account. It has a small vocabulary, so its emails sound alike.
 
+### Use Gemini Nano without a key
+
+1. Start Relay and open the workbook in a compatible desktop Chrome browser. If your default browser is different, open the local address from the terminal in Chrome.
+2. Choose **Emails → Enable free AI** or **Settings → Choose a model → Gemini Nano**. Relay checks availability before setup. Confirm **Download and enable** if Chrome needs the model. The initial download needs internet access and may use several gigabytes. If the device is unsupported, the built-in writer remains available.
+3. Type a change under **Email editor** or choose **Write all with Gemini Nano**. The batch writer processes one person at a time. It skips holds, unsaved changes and already reviewed drafts. Check each draft before approving. In **Replies**, use **Suggest with connected model** to match pasted text.
+4. Use **Gemini Nano settings → Disconnect** to return to the built-in writer. Reconnect in each new tab. Chrome manages the model download.
+
+No account or developer key is required for Nano. Chrome performs generation on the device. The Relay application server still handles workbook data, prompt preparation and validation. Run the included local launcher to keep that processing on the same computer. A failed rewrite keeps the current draft and never switches to a cloud provider. See [Chrome’s device requirements](https://developer.chrome.com/docs/ai/prompt-api#hardware_requirements).
+
 ### Connect a model
 
 Open **Settings → Choose a model** or **Emails → Connect a model**. Relay connects directly to the service you select. It tests a short sample before changing the active connection. Use only Patry’s fictional data. Check workbook notes and your directions before sharing them.
 
-- **OpenAI, Claude and Gemini** each have a link to their developer console. Paste a key for the selected service, select **Find available models** or type the model name, then **Test and connect**. Account access varies. Choose a text model that supports structured output. Provider billing may apply.
+- **OpenAI, Claude and Gemini cloud** each have a link to their developer console. Paste a key for the selected service, select **Find available models** or type the model name, then **Test and connect**. Account access varies. Choose a text model that supports structured output. Provider billing may apply.
 - **Ollama** uses a running local installation on port 11434. Choose an installed model with structured output support. No key is required.
 - **Custom provider** connects to an administrator-configured Chat Completions endpoint with structured output. Set the environment variable `RELAY_CHAT_ENDPOINT` to the full trusted endpoint before launch. Use an encrypted address or a local loopback server. Confirm the displayed host before entering a key.
 - **Microsoft 365 Copilot** uses Microsoft sign-in for licensed work or school accounts after organization setup. Relay uses the Microsoft Graph preview service, which can include workplace context. Personal accounts are unsupported. This option is disabled until configured.
@@ -54,7 +63,7 @@ For a local installation, register a Microsoft Entra public desktop application 
 
 In **Email editor**, type a request like “Keep the opening, but make the request more direct.” Press Enter to send or Shift + Enter for a new line. Refine the preview with follow-up messages, then select **Apply changes**. Review the draft and choose **Save edits** or **Approve**. To start fresh, use **Clear chat**. Each draft has its own conversation. The batch writer remains available for eligible drafts.
 
-Chat requests include the current subject, opening, request, and up to four recent instructions. The editor leaves recipients, item lines and your added note in place. Your key stays in memory for this tab. Requests use your account and include item details and notes. Each email still requires approval.
+Chat requests include the current subject, opening, request, and up to four recent instructions. The editor leaves recipients, item lines and your added note in place. Cloud connections use your account. Developer keys stay in memory for this tab. Requests include item details and notes. Each email still requires approval.
 
 Names, dates and items are copied from the workbook, and every email is checked for made-up dates, promises and threats. If the connected model slips, Relay tells it what to fix and tries once more. The checks aren't perfect, so read the email before you approve it.
 

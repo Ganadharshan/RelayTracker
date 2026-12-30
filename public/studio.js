@@ -2,9 +2,10 @@
 let connection = null
 const writerDialog = $('studio')
 const providers = {
+    nano: ['Gemini Nano'],
     openai: ['OpenAI','https://platform.openai.com/api-keys'],
     claude: ['Claude','https://platform.claude.com/settings/keys'],
-    gemini: ['Gemini','https://aistudio.google.com/apikey'],
+    gemini: ['Gemini cloud','https://aistudio.google.com/apikey'],
     copilot: ['Microsoft 365 Copilot'],
     ollama: ['Ollama'],
     custom: ['Custom provider']
@@ -13,7 +14,73 @@ writerDialog.addEventListener('close', () => {
     if (!writerDialog.open) writerDialog.replaceChildren()
 })
 
+// Never include a Chrome session in a request, saved draft, or connection label.
+const nanoSessions = new WeakMap()
+async function activateNano(config, status, form) {
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    writerDialog.addEventListener('close',cancel)
+    status.textContent = 'Preparing Gemini Nano…'
+    try {
+        const base = await window.LanguageModel.create({
+            ...nanoOptions, signal:controller.signal,
+            monitor(monitor) {
+                monitor.addEventListener('downloadprogress',event=>{
+                    const percent = Math.round(event.loaded * 100)
+                    status.textContent = percent < 100 ? 'Downloading Gemini Nano · '+percent+'%' : 'Starting Gemini Nano…'
+                })
+            }
+        })
+        nanoSessions.set(config,base)
+        if (!form.isConnected || !writerDialog.open) return
+        status.textContent = 'Testing the local writer…'
+        const sample = await nanoAnswer(config,{
+            instructions:'Return the JSON object {"ready": true}.',
+            facts:{}, schema:{type:'object',properties:{ready:{type:'boolean'}},required:['ready'],additionalProperties:false}
+        })
+        if(sample.ready!==true) throw Error('The local test failed.')
+    } catch(error) {
+        controller.abort()
+        throw Error('Gemini Nano could not start. Check Chrome’s storage and connection, then retry. You can keep the current writer.')
+    } finally {
+        writerDialog.removeEventListener('close',cancel)
+    }
+}
+
+async function nanoAnswer(config, request) {
+    const base = nanoSessions.get(config)
+    if (!base) throw Error('Enable Gemini Nano again. Your draft is unchanged.')
+    let session
+    try {
+        // Each recipient and correction gets a fresh context, with no shared prompt history.
+        session = await base.clone()
+        const prompt = request.instructions + '\nReturn only a JSON object. Input data follows.\n' + JSON.stringify(request.facts)
+        const text = await session.prompt(prompt,{responseConstraint:request.schema})
+        return JSON.parse(text)
+    } catch(error) {
+        if(error.name==='QuotaExceededError') throw Error('This request is too long for Gemini Nano. Shorten it and retry.')
+        throw Error('Gemini Nano could not complete this request. Retry or disconnect to use the built-in writer. Your draft is unchanged.')
+    } finally {
+        session?.destroy()
+    }
+}
+
+async function runNano(payload,book) {
+    const config = payload.config
+    const answers = []
+    // The local engine assembles workbook facts and validates each proposed revision.
+    for(let attempt=0;attempt<=2;attempt++){
+        const result = await requestRelay('model',{...payload,config:{provider:'nano',answers}},book)
+        if(!result.browserPrompt) return result
+        if(attempt===2) break
+        answers.push(await nanoAnswer(config,result.browserPrompt))
+    }
+    throw Error('Gemini Nano could not produce a checked draft. The existing wording was kept.')
+}
+
 function releaseSession(config) {
+    nanoSessions.get(config)?.destroy()
+    nanoSessions.delete(config)
     if(config?.session) call('model',{task:'disconnect',session:config.session}).catch(()=>{})
 }
 
@@ -26,10 +93,11 @@ function disconnectWriter() {
     notify('Disconnected. Your drafts are unchanged.')
 }
 
-function connectWriter(n) {
+function connectWriter(n,preferred) {
+    const selected = preferred || connection?.provider || 'nano'
     writerDialog.innerHTML = `<div class="spread"><h2>Choose a model</h2><button id="closeModel" aria-label="Close">×</button></div>
     <form id="modelForm" autocomplete="off"><fieldset id="modelFields">
-    <label>Provider<select id="provider">${Object.entries(providers).filter(([id])=>!hosted||!['copilot','ollama','custom'].includes(id)).map(([id,[label]])=>`<option value="${id}" ${connection?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label>
+    <label>Provider<select id="provider">${Object.entries(providers).filter(([id])=>!hosted||!['copilot','ollama','custom'].includes(id)).map(([id,[label]])=>`<option value="${id}" ${selected===id?'selected':''}>${label}</option>`).join('')}</select></label>
     <div id="credentials"></div>
     <div class="line"><button class="primary" id="connectModel">Test and connect</button>
     ${connection?'<button type="button" id="disconnect">Disconnect</button>':''}</div>
@@ -51,6 +119,25 @@ function connectWriter(n) {
         status.textContent=''
         submit.disabled=custom&&!data.customEndpoint || microsoft&&!data.microsoft
         submit.textContent=microsoft?'Sign in with Microsoft':'Test and connect'
+        if(id==='nano') {
+            submit.disabled=true
+            details.innerHTML='<p>Free · Runs in Chrome · No account or key</p><small id="nanoHelp">Checking this device…</small>'
+            const help=$('nanoHelp')
+            nanoAvailability().then(state=>{
+                if(!help.isConnected)return
+                const available=state==='available'
+                submit.disabled=state==='unavailable'
+                submit.textContent=available?'Enable Gemini Nano':state==='downloading'?'Continue download':'Download and enable'
+                if(submit.disabled){
+                    submit.textContent='Unavailable on this device'
+                    help.textContent='Gemini Nano needs compatible desktop Chrome and enough free storage. The built-in writer still works without a download. You can also choose another provider above.'
+                }else{
+                    help.textContent=(available?'Ready on this device. ':'Chrome needs to download the model. This may use several gigabytes. ')+
+                        'Use it for chat edits, batch drafts and matching replies. Your current drafts stay unchanged until you edit them.'
+                }
+            })
+            return
+        }
         if(microsoft) {
             details.innerHTML=`<p>Use a licensed Microsoft 365 Copilot work or school account.</p>
             <small>Microsoft requires delegated access to email, files, people, chats and meeting transcripts. Copilot can use work context. Only continue with organization approval.</small>
@@ -99,7 +186,10 @@ function connectWriter(n) {
                 if(!active())return releaseSession(next)
                 status.textContent='Checking Copilot…'
             }
-            await call('model',{config:next,task:'test'})
+            if(next.provider==='nano'){
+                next.model='On device'
+                await activateNano(next,status,form)
+            }else await call('model',{config:next,task:'test'})
             if(!active())return releaseSession(next)
             releaseSession(connection)
             if(connection)conversations.clear()
@@ -107,7 +197,7 @@ function connectWriter(n) {
             writerDialog.close()
             render()
             $('editor'+n)?.querySelector('textarea')?.focus()
-            notify('Connected to '+next.label+'.')
+            notify(next.provider==='nano'?'Gemini Nano is ready. Type an edit or choose Write all with Gemini Nano.':'Connected to '+next.label+'.')
         }catch(error){
             releaseSession(next)
             status.className='warn'
@@ -149,7 +239,7 @@ async function writeAll() {
         $('modelStatus').textContent = `Writing ${waiting.length} emails…`
         const total = waiting.length, names = [...waiting]
         let saving = Promise.resolve()
-        // Four requests run at once. Saving stays in order so nothing is lost.
+        // Keep on-device memory bounded. Other providers can run up to four requests.
         const worker = async () => {
             while (names.length && !stopped) {
                 const name = names.shift()
@@ -172,7 +262,8 @@ async function writeAll() {
                 }
             }
         }
-        await Promise.all([worker(), worker(), worker(), worker()])
+        if(connection.provider==='nano') await worker()
+        else await Promise.all([worker(), worker(), worker(), worker()])
         await saving
         pending = false
         if (tab === 'Drafts') cards()

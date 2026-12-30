@@ -31,6 +31,8 @@ async function call(...args) {
     activeRequests++
     document.body.classList.add('busy')
     try {
+        if (args[0]==='model' && args[1]?.config?.provider==='nano')
+            return await runNano(args[1],args[2] || workbook)
         return await requestRelay(...args)
     } finally {
         if (!--activeRequests) document.body.classList.remove('busy')
@@ -160,7 +162,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=10';
+        script.src = '/' + name + '.js?v=11';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -170,10 +172,36 @@ function lazy(name) {
     })
     return modules[name]
 }
-async function startWriter(n) {
+// Only check availability on page load. Chrome must start setup from a user gesture.
+const nanoOptions = {
+    expectedInputs:[{type:'text',languages:['en']}],
+    expectedOutputs:[{type:'text',languages:['en']}]
+}
+async function nanoAvailability() {
+    try {
+        if (!window.isSecureContext || !window.LanguageModel?.create) return 'unavailable'
+        const state = await window.LanguageModel.availability(nanoOptions)
+        return ['available','downloadable','downloading'].includes(state) ? state : 'unavailable'
+    } catch { return 'unavailable' }
+}
+async function offerNano(n) {
+    const button = $('enableNano')
+    if (!button) return
+    const state = await nanoAvailability()
+    if (!button.isConnected) return
+    if (state === 'unavailable') {
+        const hint = $('nanoAvailability')
+        if (hint) hint.textContent='Gemini Nano is unavailable here. You can still use the built-in writer.'
+        return
+    }
+    button.hidden = false
+    button.onclick = () => startWriter(n,'nano')
+}
+
+async function startWriter(n,preferred) {
     try {
         await lazy('studio')
-        if (tab === 'Settings' || (tab === 'Drafts' && data.drafts[n])) connectWriter(n)
+        if (tab === 'Settings' || (tab === 'Drafts' && data.drafts[n])) connectWriter(n,preferred)
     } catch (e) {
         notify(e.message)
     }
@@ -324,7 +352,8 @@ function settings() {
     <section class="panel"><h2>Effect on reminders</h2><div id="impact" aria-live="polite"></div>
     <small>Due dates come from Excel. Changing reminder rules leaves the overdue total unchanged.</small></section>
     <section class="panel"><h2>Email writer</h2><p>${typeof connection!=='undefined' && connection ? esc(connection.label+' · '+connection.model) : 'Built-in writer · runs offline'}</p>
-    <button id="providerSettings">Choose a model</button></section></div>`
+    <button hidden id="enableNano" class="primary">Enable free AI</button> <button id="providerSettings">Choose a model</button><small id="nanoAvailability" role="status"></small></section></div>`
+    if(typeof connection==='undefined'||!connection) offerNano()
     $('providerSettings').onclick=()=>startWriter()
     const form=$('rules'), target=$('impact'), applyButton=$('applyRules')
     let ticket=0, delay
@@ -408,7 +437,7 @@ function mountEditor(n) {
     }
     host.innerHTML = `<div class="spread"><h3>Email editor</h3>
         <button class="link" type="button" data-clear-chat>Clear chat</button></div>
-        <small>${model?esc(model.model):'Choose a model to edit by chat'} · Changes stay in preview until you apply them.</small>
+        <small>${model?esc(model.provider==='nano'?'Gemini Nano · On device':model.model):'Connect a model to edit by chat'} · Changes stay in preview until you apply them.</small>
         <div role="log" aria-label="Edits for ${esc(d.name)}" class="thread" aria-live="polite"></div>
         <div class="line prompts"><button>Make it warmer</button><button>Shorten the subject</button><button>Be more direct</button></div>
         <form class="composer"><textarea aria-label="Describe edits for ${esc(d.name)}" rows="2" maxlength="500" placeholder="How should I change this email?"></textarea>
@@ -470,7 +499,7 @@ function mountEditor(n) {
     form.onsubmit = async e => {
         e.preventDefault()
         if (thread.busy || pending) return
-        if (!model) return startWriter(n)
+        if (!model) return startWriter(n,'nano')
         const prompt = box.value.trim()
         if (!prompt) return box.focus()
         const original = read(), prior = last()
@@ -540,7 +569,7 @@ function cards() {
     const connected = typeof connection !== 'undefined' && connection
     const state = d => d.hold ? 'On hold' : d.status === 'Draft' ? '' : d.status
     const shown = pair.slice(0, compare ? 2 : 1)
-    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?esc(connection.label)+' settings':'Connect a model'}</button>${connected?`<button class="rewrite" onclick="writeAll()">Write all with ${esc(connection.label)}</button>`:''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
+    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button hidden id="enableNano" class="primary">Enable free AI</button><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?esc(connection.label)+' settings':'Connect a model'}</button>${connected?`<button class="rewrite" onclick="writeAll()">Write all with ${esc(connection.label)}</button>`:''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
     <div class="${compare?'grid compare':'desk'}">${compare?'':`<div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
         const list=ds.filter(d=>d.stage===s)
         return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===pair[0]?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
@@ -572,6 +601,7 @@ function cards() {
         choosePerson(0, +button.dataset.person)
         $('view').querySelector('.queue [aria-current]')?.focus({preventScroll: true})
     })
+    if(!connected) offerNano(names.indexOf(pair[0]))
     for (const name of shown) mountEditor(names.indexOf(name))
     resizeLetters()
     for (const [name, edit] of [...edits]) {

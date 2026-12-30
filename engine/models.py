@@ -163,7 +163,38 @@ def copilot(config, instructions, content, schema):
     return result["messages"][-1]["text"]
 
 
+class BrowserPrompt(Exception):
+    """Pause generation while Chrome supplies the next structured answer."""
+
+
+def browser_answer(config, instructions, facts, schema):
+    # Replaying at most two local answers keeps validation and retry logic identical
+    # to the other writers without storing a workflow or a session on the server.
+    answers = config.get("answers", [])
+    if not isinstance(answers, list) or len(answers) > ATTEMPTS:
+        raise ValueError("Restart this edit.")
+    if not answers:
+        raise BrowserPrompt(dict(instructions=instructions, facts=facts, schema=schema))
+    answer = answers.pop(0)
+    if not isinstance(answer, dict) or set(answer) != set(schema["required"]):
+        raise ValueError("Gemini Nano returned incomplete wording. Try again.")
+    for key, spec in schema["properties"].items():
+        value = answer[key]
+        if spec["type"] == "string" and (not isinstance(value, str) or len(value) > 2000):
+            raise ValueError("Gemini Nano returned invalid text. Try a shorter request.")
+        if spec["type"] == "array" and (
+            not isinstance(value, list) or len(value) > 100 or any(
+                not isinstance(row, dict) or not all(isinstance(row.get(k), str)
+                    for k in spec["items"]["required"]) for row in value
+            )
+        ):
+            raise ValueError("Gemini Nano could not match this reply.")
+    return answer
+
+
 def ask_model(config, instructions, facts, schema):
+    if config.get("provider") == "nano":
+        return browser_answer(config, instructions, facts, schema)
     provider = config.get("provider", "openai")
     if provider not in PROVIDERS or hosted() and provider in ("custom","ollama","copilot"):
         raise ValueError("Choose an available provider.")
@@ -217,6 +248,13 @@ def ask_model(config, instructions, facts, schema):
 
 
 def preview(p, data):
+    try:
+        return run_model(p, data)
+    except BrowserPrompt as request:
+        return {"browserPrompt": request.args[0]}
+
+
+def run_model(p, data):
     config = p["config"]
     task = p.get("task")
     if task == "list":
