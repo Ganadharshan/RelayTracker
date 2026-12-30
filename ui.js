@@ -93,7 +93,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=3.1';
+        script.src = '/' + name + '.js?v=3.2';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -119,19 +119,76 @@ function go(t) {
     window.scrollTo(0, 0)
 }
 
-function render() {
-    const menus = ['Overview', 'Overdue', 'Drafts', 'Replies']
-    const other = ['Data issues', 'Due soon', 'Activity', 'Settings']
-    $('heading').innerHTML = '<div class="spread"><h1>' + esc(tab) + '</h1><small>' + data.today + ' · ' + data.total + ' items · ' + data.rows.length + ' open · ' + data.gap + ' days between reminders' + (data.custom ? ' · Custom rules' : '') + '</small></div>'
-    $('nav').hidden = false
-    $('nav').innerHTML = menus.map(t => '<button class="' + (tab == t ? 'active' : '') + '" data-tab="' + t + '">' + t + '</button>').join('') + '<select aria-label="More tools" onchange="if(this.value)go(this.value)"><option value="">More</option>' + other.map(t => '<option ' + (tab == t ? 'selected' : '') + '>' + t + '</option>').join('') + '</select>'
-    $('nav').onclick = e => {
-        if (e.target.dataset.tab) go(e.target.dataset.tab)
+function updateTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark'
+    $('theme').title = dark ? 'Switch to light mode' : 'Switch to dark mode'
+    $('theme').setAttribute('aria-label', $('theme').title)
+    $('theme').querySelector('span').textContent = dark ? 'Light mode' : 'Dark mode'
+}
+$('theme').onclick = () => {
+    appearance = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = appearance
+    try { localStorage.setItem('relay-theme', appearance) } catch {}
+    updateTheme()
+}
+systemDark?.addEventListener?.('change', e => {
+    if (!appearance) {
+        document.documentElement.dataset.theme = e.matches ? 'dark' : 'light'
+        updateTheme()
     }
+})
+updateTheme()
+function drawElevation() {
+    document.querySelector('.scene')?.append($('elevation').content.cloneNode(true))
+}
+drawElevation()
+const symbols = {
+    Overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    Overdue:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v6m0 3v.3',
+    'Due soon':'M4 5h16v16H4z M4 10h16M8 3v4m8-4v4m-8 7h3m2 0h3',
+    'Data issues':'M12 3 2 21h20L12 3z M12 10v4m0 3v.2',
+    Drafts:'M13 5H4v15h15v-9 M10 14l1-4 8-8 3 3-8 8-4 1z',
+    Replies:'M9 5 3 11l6 6v-4c6 0 9 1 12 6 0-8-4-11-12-11z',
+    Activity:'M4 5v5h5M4 10a8.5 8.5 0 1 1 1 7 M12 7v5l4 2',
+    Settings:'M3 7h5m4 0h9M3 17h9m4 0h5 M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+}
+function navigation() {
+    document.body.classList.add('workspace')
+    $('nav').hidden = $('open').hidden = $('foot').hidden = false
+    const counts = {
+        Overdue:data.rows.filter(r=>r.late>0).length,
+        'Due soon':data.rows.filter(r=>r.stage==='Upcoming').length,
+        'Data issues':data.rows.filter(r=>r.issues.length).length,
+        Drafts:data.drafts.length
+    }
+    const groups = [
+        ['Register',['Overview','Overdue','Due soon','Data issues']],
+        ['Follow-ups',['Drafts','Replies']],
+        ['Workspace',['Activity','Settings']]
+    ]
+    $('nav').innerHTML=groups.map(([heading,items])=>`<div class="nav-set"><div class="kicker">${heading}</div>${items.map(name=>`
+        <button data-tab="${name}" ${name===tab?'aria-current="page"':''}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[name]}"/></svg>
+          ${name}${name in counts?`<span>${counts[name]}</span>`:''}
+        </button>`).join('')}</div>`).join('')
+    $('nav').onclick = e => {
+        const button = e.target.closest('[data-tab]')
+        if (button) go(button.dataset.tab)
+    }
+    $('heading').innerHTML = `<div class="spread"><h1>${esc(tab)}</h1><small>${data.today} &nbsp; / &nbsp; ${data.rows.length} of ${data.total} items open &nbsp; / &nbsp; ${data.gap} days between reminders${data.custom?' · Custom rules':''}</small></div>`
+}
+
+function render() {
+    navigation()
     if (tab == 'Overview') {
         dashboard()
         const due = data.drafts.filter(d => !d.hold && d.status === 'Draft')
-        $('view').insertAdjacentHTML('afterbegin', `<div class="spread guide"><div><div class="kicker">Your next step</div><h2>${due.length?due.length+' reminder'+(due.length>1?'s':'')+' ready for review':'Review queue complete'}</h2><small>${due.length?'Check the wording and approve each email. Nothing is sent.':'Check any missing details before you finish.'}</small></div><button class="primary" id="nextTask">${due.length?'Review drafts':'Check data issues'} &nbsp; →</button></div>`)
+        $('view').insertAdjacentHTML('afterbegin', `<section class="guide">
+            <div class="scene" aria-hidden="true"></div>
+            <div class="guide-copy"><h2>${due.length?due.length+' reminder'+(due.length>1?'s':'')+' ready for review':'Review queue complete'}</h2>
+            <p>${due.length?'Check each message before approval. Nothing is sent.':'Review missing details and conflicting dates.'}</p>
+            <button class="primary" id="nextTask">${due.length?'Review drafts':'Check data issues'} &nbsp; →</button></div></section>`)
+        drawElevation()
         $('nextTask').onclick = () => {
             if (due.length) {
                 pair = [(due.find(x => x.stage == 'Friendly') || due[0]).name];

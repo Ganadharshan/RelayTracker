@@ -529,7 +529,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with start_server() as server:
         url = f"http://{server.authority}/"
-        print("Running Relay 3.1 from", ROOT, flush=True)
+        print("Running Relay 3.2 from", ROOT, flush=True)
         print("Open", url, flush=True)
         print("Use this address, even if another Relay tab is open. Press Ctrl+C to stop.", flush=True)
         if not args.quiet:

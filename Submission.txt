@@ -1,6 +1,6 @@
 Relay — Outstanding Items Chaser
 
-Install Python 3.11 or 3.12. In a virtual environment inside the project folder, run python -m pip install -r requirements.txt and python app.py. Use the new Relay 3.1 tab or the address printed by the server and load the supplied Project 1 sample workbook. The local version requires no account.
+Install Python 3.11 or 3.12. In a virtual environment inside the project folder, run python -m pip install -r requirements.txt and python app.py. Use the new Relay 3.2 tab or the address printed by the server and load the supplied Project 1 sample workbook. The local version requires no account.
 
 Python applies the Settings rules. Relay groups eligible items into one draft per person, uses the highest stage, and inserts dates, projects, copied contacts and blockers from the workbook. The local neural writer uses constrained vocabulary trained on synthetic examples. Drafts supports optional OpenAI, Ollama and LM Studio connections. Users choose the tone and instructions, preview the wording and decide whether to apply it. Optional OpenAI reply analysis uses OPENAI_API_KEY in the launching environment. Local replies use keyword matching. The reviewer checks source facts and approves wording or selected reply evidence. No email is sent.
 

@@ -2,11 +2,11 @@
 
 Relay is a single-user hackathon prototype for fictional records. Use the original Project 1 sample data.xlsx separately. It never sends mail.
 
-## Open Relay 3.1
+## Open Relay 3.2
 
 Extract the entire download into a **new folder**. On Windows with Python installed, double-click **Start Relay.cmd** inside the extracted folder. The launcher checks for dependencies, installs them in a local virtual environment if missing, and starts the copy beside it. On macOS or Linux use the terminal instructions below.
 
-Use the **new tab** showing **Relay 3.1**. An older copy may still be listening on port 8765. In that case Relay opens another local address automatically. If the tab does not open, copy the address printed in the terminal. Do not reuse a bookmark or open index.html directly.
+Use the **new tab** showing **Relay 3.2**. An older copy may still be listening on port 8765. In that case Relay opens another local address automatically. If the tab does not open, copy the address printed in the terminal. Do not reuse a bookmark or open index.html directly.
 
 Load the workbook, choose **Overdue**, and type **Avery**. The original sample has four overdue items for Avery. The list updates as you type. **Search** and **Enter** also apply the text immediately. **Clear** restores the full list.
 
@@ -29,14 +29,16 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Load the supplied workbook in the newly opened Relay 3.1 tab. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
+Load the supplied workbook in the newly opened Relay 3.2 tab. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
 
 ## Your first reminder
 
 1. Choose the original Excel file or drag it onto the opening screen.
 2. Click **Review drafts**. The first view shows one person. Use **Compare drafts** for a side-by-side view on a wide screen. **Next to review** skips held and completed drafts.
 3. Edit the opening and request directly or use **Rewrite with my model**. Expand the checks to see why a draft needs attention. Save your edits or approve after reading the message.
-4. Expand **Inspect source items** to mark work received. Use **Export Excel** to save the changed register. The **More** menu contains data issues, upcoming items, activity and settings.
+4. Expand **Inspect source items** to mark work received. Use **Export Excel** to save the changed register. Use **Due soon** for upcoming dates and **Data issues** for incomplete records. **Activity** shows your previous actions and **Settings** controls the reminder rules. All four are visible in the navigation.
+
+Change the appearance using the moon or sun in the header. The initial theme follows the device. The browser remembers your selection for this local address. Switching themes preserves your work and filters.
 
 The dashboard and writing panel load only when needed. The scroll and pointer effects respect the operating system’s reduced motion setting. The app works without connecting an external model.
 
@@ -78,3 +80,10 @@ python test_models.py "path/to/Project 1 sample data.xlsx"
 ```
 
 Expected baseline is 42 rows, 34 open, 24 overdue, 18 eligible items in 13 drafts, four waiting, two overdue with invalid data, four due soon, five later and one without a due date. Two drafts are held. Five rows have issues across these categories. OpenAI responses in the tests are simulated. Test shared synchronization separately with a fictional practice file.
+
+For optional interface tests, install jsdom version 24 in a development environment. Run the following commands from the project folder.
+
+```sh
+node test_search.cjs "path/to/Project 1 sample data.xlsx"
+node test_theme.cjs "path/to/Project 1 sample data.xlsx"
+```
