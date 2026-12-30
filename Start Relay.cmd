@@ -1,8 +1,8 @@
 @echo off
 setlocal
-title Relay 3.2 - Project controls
+title Relay 3.3 - Project controls
 cd /d "%~dp0" || goto problem
-echo Starting Relay 3.2 from "%CD%"
+echo Starting Relay 3.3 from "%CD%"
 if exist ".venv\Scripts\python.exe" goto dependencies
 where py >nul 2>&1
 if errorlevel 1 (

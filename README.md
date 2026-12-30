@@ -2,11 +2,11 @@
 
 Relay is a single-user hackathon prototype for fictional records. Use the original Project 1 sample data.xlsx separately. It never sends mail.
 
-## Open Relay 3.2
+## Open Relay 3.3
 
 Extract the entire download into a **new folder**. On Windows with Python installed, double-click **Start Relay.cmd** inside the extracted folder. The launcher checks for dependencies, installs them in a local virtual environment if missing, and starts the copy beside it. On macOS or Linux use the terminal instructions below.
 
-Use the **new tab** showing **Relay 3.2**. An older copy may still be listening on port 8765. In that case Relay opens another local address automatically. If the tab does not open, copy the address printed in the terminal. Do not reuse a bookmark or open index.html directly.
+Use the **new tab** showing **Relay 3.3**. An older copy may still be listening on port 8765. In that case Relay opens another local address automatically. If the tab does not open, copy the address printed in the terminal. Do not reuse a bookmark or open index.html directly.
 
 Load the workbook, choose **Overdue**, and type **Avery**. The original sample has four overdue items for Avery. The list updates as you type. **Search** and **Enter** also apply the text immediately. **Clear** restores the full list.
 
@@ -29,7 +29,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Load the supplied workbook in the newly opened Relay 3.2 tab. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
+Load the supplied workbook in the newly opened Relay 3.3 tab. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
 
 ## Your first reminder
 
@@ -51,9 +51,15 @@ The dashboard and writing panel load only when needed. The scroll and pointer ef
 - **Settings** changes the interval, threshold and look-ahead window. Rebuilding resets drafts. Increase seven days to ten and inspect Yusuf Demir. **Activity** retains decisions.
 - **Export Excel** saves receipt dates, notes and settings. Reopen the identical original file to restore its local review state. A changed file starts a separate workspace. The unencrypted local SQLite database in ~/.relay/work.sqlite retains imported fictional project files, activity and edits. Keep the original workbook, database and exported files outside the public repository.
 
-## Optional OpenAI generation
+## How the writer works
 
-The local neural writer trains on 24 synthetic combinations of stage, audience, plurality and blocking context. It uses constrained word generation and checks the result against expected wording. The local reply matcher uses keywords. Neither requires an account.
+A small neural model learns four phrase choices from 12 handwritten English examples. It uses the reminder stage, internal or external audience, single or multiple items and presence of a blocker. It predicts an opening, singular or plural phrasing, a request and an optional explanation. It never generates recipients, dates or project facts. Its limited vocabulary is a tradeoff for running offline. No workbook records are used for training.
+
+Open **Drafts → Writer results**. The app checks the remaining 12 combinations that were withheld from training against wording properties. It also checks each original local draft and compares its item lines with the register. Six deliberate error probes test the validators. These are artificial test strings, never added to the project workbook. The panel does not rate optional providers, manager edits or general writing quality. Each editor runs separate live checks. A reviewer still needs to read the full email.
+
+After approval, **Copy approved draft** copies the text and addresses for review. Nothing is transmitted. To undo an approval, use **Reopen**. To resolve a hold, correct the indicated cells in Excel and open the updated copy.
+
+ The local reply matcher uses keywords. Neither requires an account.
 
 ### Connect a writing model
 
@@ -77,9 +83,11 @@ Run the following in the configured Python environment using the original file l
 python test_relay.py "path/to/Project 1 sample data.xlsx"
 python test_actions.py "path/to/Project 1 sample data.xlsx"
 python test_models.py "path/to/Project 1 sample data.xlsx"
+python test_quality.py "path/to/Project 1 sample data.xlsx"
+python test_register.py "path/to/Project 1 sample data.xlsx"
 ```
 
-Expected baseline is 42 rows, 34 open, 24 overdue, 18 eligible items in 13 drafts, four waiting, two overdue with invalid data, four due soon, five later and one without a due date. Two drafts are held. Five rows have issues across these categories. OpenAI responses in the tests are simulated. Test shared synchronization separately with a fictional practice file.
+Expected baseline is 42 rows, 34 open, 24 overdue, 18 eligible items in 13 drafts, four waiting, two overdue with invalid data, four due soon, five later and one without a due date. Two drafts are held. Five rows have issues across these categories. OpenAI responses in the tests are simulated.
 
 For optional interface tests, install jsdom version 24 in a development environment. Run the following commands from the project folder.
 
@@ -87,3 +95,9 @@ For optional interface tests, install jsdom version 24 in a development environm
 node test_search.cjs "path/to/Project 1 sample data.xlsx"
 node test_theme.cjs "path/to/Project 1 sample data.xlsx"
 ```
+
+## Interface credits
+
+The live match count uses Maxwell Barvian’s [Number Flow](https://21st.dev/@barvian/components/number-flow), bundled from the [vanilla package](https://number-flow.barvian.me/vanilla) version 0.6.2. The bundled file contains the required third-party notices. They apply only to the included components. No package download is needed to run this control. Plain numbers are used for reduced motion or unsupported environments.
+
+The project and person switch is an original implementation inspired by the [HonestUI tabs preview](https://21st.dev/@honestui/components/honest-animated-tabs). Design references included [Motion layout transitions](https://motion.dev/docs/react-layout-animations) and [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill). Search results change synchronously. The motion only illustrates changes.

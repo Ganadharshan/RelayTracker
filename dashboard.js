@@ -37,6 +37,7 @@ const projectDesk = (() => {
             }
             if ('group' in key) {
                 grouping = key.group
+                host.querySelector('.switcher').dataset.active=grouping
                 host.querySelectorAll('[data-group]').forEach(b => b.setAttribute('aria-pressed', b.dataset.group === grouping))
                 buildGroups()
             }
@@ -102,7 +103,7 @@ const projectDesk = (() => {
             .filter(([d]) => d).sort(([a], [b]) => a.localeCompare(b))
         return `<details><summary>Timeline · ${esc(r.key)}</summary>
       <ol class="rd-timeline">${events.map(([d,text])=>`<li><time>${esc(d)}</time><br>${esc(text)}</li>`).join('')}</ol>
-      <small>${esc(r.count)} reminders sent. The register records only the last reminder date.</small>
+      <p>${esc(r.reason)}</p><small>Register row ${r.registerRow} · ${esc(r.count)} reminders sent. The register records only the last reminder date.</small>
       ${r.copy?'<small>Escalation copy · '+esc(r.copy)+'</small>':''}
       ${r.note?'<p class="rd-note">'+esc(r.note)+'</p>':''}</details>`
     }
@@ -144,6 +145,9 @@ const projectDesk = (() => {
                 visibleGroups++
             }
         }
+        const counter=$('rd-flow')
+        if(typeof animateCount==='function')animateCount(counter,total)
+        else counter.textContent=total
         $('rd-empty').hidden = total !== 0
         const label = grouping === 'project' ? plural(visibleGroups, 'project')
             : plural(visibleGroups, 'person').replace('persons', 'people')
@@ -162,7 +166,7 @@ const projectDesk = (() => {
         ${r.block?'<small>Blocks '+esc(r.block)+'</small>':''}${timeline(r)}</td>
         <td>${esc(grouping==='project'?r.name:r.project)}<small>Requested by ${esc(r.owner)}</small></td>
         <td>${esc(r.due)||'Missing'}<small>${r.late===null?'':r.late===0?'Today':r.late>0?plural(r.late,'day')+' late':'In '+plural(-r.late,'day')}</small></td>
-        <td>${tag(r.stage)}<small>${r.resume?'Resume '+esc(r.resume):esc(r.count)+' sent'}</small><small class="warn">${esc(r.issues.join(' · '))}</small></td>
+        <td>${tag(r.stage)}<small>${r.resume?'Resume '+esc(r.resume):esc(r.count)+' sent'}</small><small class="warn">${esc(r.issues.join(' · '))}</small>${r.fix?`<small>${esc(r.fix)}</small>`:''}</td>
         <td>${itemAction(r,index)}<button class="rd-action" data-receipt="${index}">Mark received</button></td></tr>`
       }).join('')}</tbody></table></div></section>`).join('')
         indexedGroups = Array.from($('rd-groups').children, section => ({
@@ -183,11 +187,11 @@ const projectDesk = (() => {
     function register() {
         const rows = subset()
         $('view').innerHTML = `<div class="rd"><section class="panel">
-      <div class="spread"><h2>Filter items</h2><span id="rd-summary" role="status" class="muted"></span></div>
+      <div class="spread"><h2 class="result-head"><span id="rd-flow" aria-hidden="true"></span> matching items</h2><span id="rd-summary" role="status" class="muted"></span></div>
       <small>${tab==='Data issues'?'Correct these details in the source workbook before reloading.':tab==='Due soon'?'Open items from today through the next '+plural(data.window,'day')+'. No reminders yet.':'Expand an item timeline to see the recorded dates and notes.'}</small>
       <div class="rd-tools" style="margin-top:14px">
-      <button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
-      <button data-group="name" aria-pressed="${grouping==='name'}">By person</button>
+      <div class="switcher" role="group" aria-label="Group overdue items" data-active="${grouping}"><button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
+      <button data-group="name" aria-pressed="${grouping==='name'}">By person</button></div>
       <div class="register-search"><input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Search people or items">
       <button id="rd-submit" type="button" class="primary" aria-controls="rd-groups">Search</button></div>
       <select id="rd-project" aria-label="Project"><option value="">All projects</option>${byName(rows,'project').map(([name])=>`<option ${focus===name?'selected':''}>${esc(name)}</option>`).join('')}</select>

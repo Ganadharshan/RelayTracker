@@ -55,8 +55,7 @@ assert (
     next(i for i in process(buf.getvalue())["rows"] if i["key"] == "OI-021")["stage"]
     == "Wait"
 )
-for c in writer.contexts:
-    assert tuple(writer.compose(*c)) == writer.corpus[c]
+assert all(row[-1] for row in writer.held_out_results())
 print(
     "Passed workbook rules, drafts, model, receipt export, reimport and 10-day setting."
 )

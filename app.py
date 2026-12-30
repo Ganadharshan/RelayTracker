@@ -23,7 +23,53 @@ def day(x):
 
 
 def valid(address):
-    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.example", address or ""))
+    return isinstance(address, str) and bool(
+        re.fullmatch(r"[^@\s]+@[^@\s]+\.example", address)
+    )
+
+
+def has_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def reason(stage, count, gap, threshold, elapsed, resume, late):
+    if stage == "Review":
+        return "Excluded from reminders until the source data is corrected."
+    if stage in ("Upcoming", "Later"):
+        if late == 0:
+            return "Due today."
+        return "Due tomorrow." if late == -1 else f"Due in {-late} days."
+    if stage == "Friendly":
+        return "Past due with no previous reminder."
+    if stage == "Wait":
+        return f"{elapsed} of {gap} days elapsed. Next eligible on {resume}."
+    outcome = (
+        f"Escalation threshold of {threshold} reached."
+        if stage == "Escalate"
+        else "Request a delivery date."
+    )
+    unit = "day" if elapsed == 1 else "days"
+    return f"{count} sent, {elapsed} {unit} since the last reminder. {outcome}"
+
+
+def repair(issues, row_number, contact_number):
+    """Refer the reviewer to the original cells. Never guess missing data."""
+    register = f"Register row {row_number}"
+    contact = f"Contacts row {contact_number}" if contact_number else "Contacts"
+    instructions = {
+        "Missing due date": f"Add a verified due date in {register}, column K.",
+        "Missing request date": f"Check the request date in {register}, column J.",
+        "Due before requested": f"Compare request and due dates in {register}, columns J and K.",
+        "Missing or invalid email": f"Verify the address in {register}, column H and {contact}, column D.",
+        "Contact mismatch": f"Check the name, organisation and email against {contact}.",
+        "Ambiguous contact": "Resolve the duplicate name in Contacts.",
+        "Incomplete request": f"Check project, item, recipient and requester in {register}.",
+        "Check reminder history": f"Check reminder count and date in {register}, columns N and O.",
+        "Open with receipt date": f"Reconcile status and receipt in {register}, columns L and M.",
+        "Missing escalation contact": f"Verify the escalation name and email in {contact}, columns E and F.",
+        "Missing blocking detail": f"Confirm the blocked work in {register}, column Q.",
+    }
+    return " ".join(instructions[issue] for issue in issues)
 
 
 def process(raw, received=(), export=False, options=None, notes=None):
@@ -48,7 +94,14 @@ def process(raw, received=(), export=False, options=None, notes=None):
     ]
     if not today or min(gap, threshold) < 1 or window < 0:
         raise ValueError("Check Settings")
-    contacts = {r[0]: r for r in book["Contacts"].values}
+    contacts = {}
+    ambiguous = set()
+    for idx, contact_row in enumerate(book["Contacts"].values, 1):
+        if idx == 1:
+            continue
+        if contact_row[0] in contacts:
+            ambiguous.add(contact_row[0])
+        contacts[contact_row[0]] = (idx, contact_row)
     sheet = book["Register"]
     rows = []
     groups = defaultdict(list)
@@ -89,23 +142,31 @@ def process(raw, received=(), export=False, options=None, notes=None):
             sheet.cell(n, 13).value = today
             continue
         issues = []
+        original_last = last
         due, asked, last = map(day, (due, asked, last))
         late = (today - due).days if due else None
-        contact = contacts.get(name)
+        elapsed = (today - last).days if last else None
+        contact_number, contact = contacts.get(name, (None, None))
         if not due:
             issues.append("Missing due date")
+        if not asked:
+            issues.append("Missing request date")
         if due and asked and due < asked:
             issues.append("Due before requested")
         if not valid(email):
             issues.append("Missing or invalid email")
+        elif name in ambiguous:
+            issues.append("Ambiguous contact")
         elif not contact or contact[3] != email or contact[1] != org:
             issues.append("Contact mismatch")
-        if not owner or not name or not item:
+        if not all(map(has_text, (project, item, name, owner))):
             issues.append("Incomplete request")
         if (
-            not isinstance(count, int)
+            type(count) is not int
             or count < 0
             or bool(count) != bool(last)
+            or (original_last is not None and not last)
+            or (last and asked and last < asked)
             or (last and last > today)
         ):
             issues.append("Check reminder history")
@@ -117,20 +178,25 @@ def process(raw, received=(), export=False, options=None, notes=None):
         if not issues:
             if late <= 0:
                 stage = "Upcoming" if -late <= window else "Later"
-            elif last and (today - last).days < gap:
+            elif last and elapsed < gap:
                 stage = "Wait"
                 resume = str(last + timedelta(days=gap))
             elif count >= threshold:
                 stage = "Escalate"
-                if contact[4] and valid(contact[5]):
+                if has_text(contact[4]) and valid(contact[5]) and contact[5] != email:
                     copy = contact[5]
                 else:
                     issues.append("Missing escalation contact")
-                if not block:
+                if not has_text(block):
                     issues.append("Missing blocking detail")
             else:
                 stage = "Firm" if count else "Friendly"
         row = dict(
+            reason=reason(stage, count, gap, threshold, elapsed, resume, late),
+            fix=repair(issues, n, contact_number),
+            registerRow=n,
+            contactRow=contact_number,
+            copyName=contact[4] if copy else "",
             note=sheet.cell(n, 18).value or "",
             key=key,
             project=project,
@@ -197,6 +263,8 @@ def process(raw, received=(), export=False, options=None, notes=None):
                 owners=owners,
                 email=first["email"],
                 copy=first["copy"],
+                copyName=first["copyName"],
+                fix=" ".join(dict.fromkeys(i["fix"] for i in items if i["fix"])),
                 lead=lead,
                 ask=ask,
                 lines=lines,
@@ -261,6 +329,7 @@ def current(raw, state):
 
 
 def present(data, state, identity):
+    data["quality"] = ai.audit_drafts(data)
     for d in data["drafts"]:
         draft = state["reviews"].get(d["name"], {})
         if draft.get("keys") == d["keys"]:
@@ -269,6 +338,8 @@ def present(data, state, identity):
         d.setdefault("source", "Local model")
         rows = [r for r in data["rows"] if r["key"] in d["keys"]]
         d["checks"] = ai.verify(d, rows, data, d["lead"], d["ask"])
+        if d["status"] == "Approved" and (d["hold"] or not all(d["checks"].values())):
+            d["status"] = "Draft"
         d["body"] = (
             f"Hi {d['name'].split()[0]},\n\n{d['lead']}\n\n"
             + "\n\n".join(d["lines"])
@@ -452,6 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         filename = {
             "/": "index.html",
             "/dashboard.js": "dashboard.js",
+            "/number-flow.js": "number-flow.js",
             "/ui.js": "ui.js",
             "/studio.js": "studio.js",
             "/design.css": "design.css",
@@ -529,7 +601,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with start_server() as server:
         url = f"http://{server.authority}/"
-        print("Running Relay 3.2 from", ROOT, flush=True)
+        print("Running Relay 3.3 from", ROOT, flush=True)
         print("Open", url, flush=True)
         print("Use this address, even if another Relay tab is open. Press Ctrl+C to stop.", flush=True)
         if not args.quiet:

@@ -2,18 +2,18 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Relay 3.2 · Project follow-ups</title>
+<title>Relay 3.3 · Project follow-ups</title>
 <script>
 const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)')
 let appearance
 try { appearance = localStorage.getItem('relay-theme') } catch {}
 document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'dark' : 'light')
 </script>
-<link rel="stylesheet" href="/design.css?v=3.2">
+<link rel="stylesheet" href="/design.css?v=3.3">
 </head>
 <body>
 <header>
-  <strong class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 7 16 1l14 6-14 6zm0 4 14 6 14-6v5l-14 6-14-6zm0 9 14 6 14-6v5l-14 6-14-6z"/></svg>Relay <b>3.2</b></strong>
+  <strong class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 7 16 1l14 6-14 6zm0 4 14 6 14-6v5l-14 6-14-6zm0 9 14 6 14-6v5l-14 6-14-6z"/></svg>Relay <b>3.3</b></strong>
   <span id="filename">Project follow-ups</span>
   <div class="actions">
     <button id="open" hidden onclick="$('file').click()">Open Excel</button>
@@ -32,13 +32,13 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
 <div id="start">
   <section class="welcome">
     <div class="intro">
-      <div class="kicker">Construction management</div>
+      <div class="kicker">Project controls &nbsp; / &nbsp; Construction</div>
       <h1>Project<br><em>follow-ups</em></h1>
-      <p>Find overdue work and review one reminder for each person, across all your projects.</p>
+      <p>See who owes what across every site. Review one reminder per person, then record what arrives.</p>
       <button class="primary" onclick="$('file').click()">Open Excel workbook <span>↗</span></button>
       <small id="dropHint">Or drop your Project 1 workbook here</small>
     </div>
-    <div class="scene" aria-hidden="true"></div>
+    <figure class="frontispiece"><div class="scene" aria-hidden="true"></div><figcaption><span>01 &nbsp; / &nbsp; Residential block</span><span>Axonometric study</span></figcaption></figure>
   </section>
   <details><summary>Where does my data go?</summary><p>Use fictional records only. Relay saves projects on this computer. You choose whether to share details with a writing model. Relay never sends email.</p></details>
 </div>
@@ -46,7 +46,7 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
 <footer hidden id="foot">Approving a draft does not send email. Export Excel to save receipts, notes and settings.</footer>
 </main>
 <div id="toast" hidden role="status"></div>
-<dialog id="studio"></dialog>
+<dialog id="decisionDialog" aria-labelledby="decisionTitle"></dialog><dialog id="studio"></dialog>
 <template id="elevation">
 <svg viewBox="0 0 640 560" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
   <defs>
@@ -107,4 +107,4 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
   </g>
 </svg>
 </template>
-<script src="/ui.js?v=3.2"></script></body></html>
+<script defer src="/number-flow.js?v=3.3"></script><script src="/ui.js?v=3.3"></script></body></html>
