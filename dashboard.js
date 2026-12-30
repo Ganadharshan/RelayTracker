@@ -71,11 +71,12 @@ const projectDesk = (() => {
             if ('group' in key) {
                 grouping = key.group
                 host.querySelectorAll('[data-group]').forEach(b => b.setAttribute('aria-pressed', b.dataset.group === grouping))
-                list()
+                buildGroups()
             }
             if ('clear' in key) {
                 for (const id of ['rd-stage', 'rd-search', 'rd-project']) $(id).value = ''
-                list()
+                $('rd-search').focus()
+                applyFilters()
             }
         }
     }
@@ -143,25 +144,73 @@ const projectDesk = (() => {
         return data.rows.filter(r => tab === 'Overdue' ? r.late > 0 : tab === 'Due soon' ? r.stage === 'Upcoming' : r.issues.length > 0)
     }
 
-    function list() {
-        const query = $('rd-search').value.trim().toLowerCase(),
-            stage = $('rd-stage').value,
-            project = $('rd-project').value
-        const rows = subset().filter(r => (!project || r.project === project) && (!stage || r.stage === stage) && [r.key, r.name, r.project, r.owner, r.item, r.block, ...r.issues].join(' ').toLowerCase().includes(query))
-        const groups = byName(rows, grouping)
-        $('rd-summary').textContent = plural(rows.length, 'item') + ' across ' + (grouping === 'project' ? plural(groups.length, 'project') : plural(groups.length, 'person').replace('persons', 'people'))
+    // Build and index the register once for each grouping. Typing never
+    // replaces the input, tables or timeline controls.
+    let indexedGroups = []
+
+    function normalize(value) {
+        return value.trim().toLowerCase().replace(/\s+/g, ' ')
+    }
+
+    function applyFilters() {
+        const query = normalize($('rd-search').value)
+        const stage = $('rd-stage').value
+        const project = $('rd-project').value
+        let total = 0, visibleGroups = 0
+        for (const group of indexedGroups) {
+            let count = 0, drafts = 0
+            for (const {row, node, searchText} of group.entries) {
+                const visible = (!project || row.project === project)
+                    && (!stage || row.stage === stage)
+                    && searchText.includes(query)
+                node.hidden = !visible
+                if (visible) {
+                    count++
+                    if (canDraft(row)) drafts++
+                }
+            }
+            group.section.hidden = count === 0
+            if (count) {
+                group.count.textContent = count
+                group.drafts.textContent = drafts
+                total += count
+                visibleGroups++
+            }
+        }
+        $('rd-empty').hidden = total !== 0
+        const label = grouping === 'project' ? plural(visibleGroups, 'project')
+            : plural(visibleGroups, 'person').replace('persons', 'people')
+        $('rd-summary').textContent = plural(total, 'item') + ' across ' + label
+    }
+
+    function buildGroups() {
+        const groups = byName(subset(), grouping)
+        const indices = new Map(data.rows.map((row, index) => [row, index]))
         $('rd-groups').innerHTML = groups.map(([title, group]) => `<section class="panel">
-      <div class="spread"><h3>${esc(title)} · ${group.length}</h3><small>${group.filter(canDraft).length} in drafts</small></div>
+      <div class="spread"><h3>${esc(title)} · <span data-count></span></h3><small><span data-drafts></span> in drafts</small></div>
       <div class="rd-table"><table><thead><tr><th style="width:32%">Item</th><th style="width:17%">${grouping==='project'?'Owed by':'Project'}</th><th style="width:14%">Due date</th><th style="width:19%">Stage</th><th>Actions</th></tr></thead>
       <tbody>${group.sort(rank).map(r=>{
-        const index=data.rows.indexOf(r)
-        return `<tr><td><b>${esc(r.item)}</b><small>${esc(r.priority)} priority${score(r)?' · '+score(r)+' risk points':''}</small>
+        const index=indices.get(r)
+        return `<tr data-index="${index}"><td><b>${esc(r.item)}</b><small>${esc(r.priority)} priority${score(r)?' · '+score(r)+' risk points':''}</small>
         ${r.block?'<small>Blocks '+esc(r.block)+'</small>':''}${timeline(r)}</td>
         <td>${esc(grouping==='project'?r.name:r.project)}<small>Requested by ${esc(r.owner)}</small></td>
         <td>${esc(r.due)||'Missing'}<small>${r.late===null?'':r.late===0?'Today':r.late>0?plural(r.late,'day')+' late':'In '+plural(-r.late,'day')}</small></td>
         <td>${tag(r.stage)}<small>${r.resume?'Resume '+esc(r.resume):esc(r.count)+' sent'}</small><small class="warn">${esc(r.issues.join(' · '))}</small></td>
         <td>${itemAction(r,index)}<button class="rd-action" data-receipt="${index}">Mark received</button></td></tr>`
-      }).join('')}</tbody></table></div></section>`).join('') || '<section class="panel">No items match this view.</section>'
+      }).join('')}</tbody></table></div></section>`).join('')
+        indexedGroups = Array.from($('rd-groups').children, section => ({
+            section,
+            count: section.querySelector('[data-count]'),
+            drafts: section.querySelector('[data-drafts]'),
+            entries: Array.from(section.querySelectorAll('tbody tr'), node => {
+                const row = data.rows[Number(node.dataset.index)]
+                const searchText = normalize([row.key, row.name, row.project, row.owner,
+                    row.item, row.block, row.stage, row.priority, row.due, row.note,
+                    ...row.issues].join(' '))
+                return {row, node, searchText}
+            })
+        }))
+        applyFilters()
     }
 
     function register() {
@@ -172,30 +221,21 @@ const projectDesk = (() => {
       <div class="rd-tools" style="margin-top:14px">
       <button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
       <button data-group="name" aria-pressed="${grouping==='name'}">By person</button>
-      <input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Type to filter people or items">
+      <input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Live search by person or item">
       <select id="rd-project" aria-label="Project"><option value="">All projects</option>${byName(rows,'project').map(([name])=>`<option ${focus===name?'selected':''}>${esc(name)}</option>`).join('')}</select>
       <select id="rd-stage" aria-label="Stage"><option value="">All stages</option>${[...new Set(rows.map(r=>r.stage))].sort().map(s=>'<option>'+esc(s)+'</option>').join('')}</select>
       <button data-clear>Clear</button></div></section>
-      <div id="rd-groups" class="rd"></div></div>`
+      <div id="rd-groups" class="rd"></div><section id="rd-empty" class="panel" hidden>No matches. Try another search or clear the filters.</section></div>`
         focus = ''
         bind()
         const search = $('rd-search')
-        let lastQuery = search.value
-        function filterNow() {
-            if (lastQuery === search.value) return
-            lastQuery = search.value
-            list()
-        }
-        // Update only the results, keeping keyboard focus and selection in the field.
-        for (const event of ['input', 'keyup', 'search', 'change', 'compositionend']) {
-            search.addEventListener(event, filterNow)
-        }
-        $('view').querySelector('[data-clear]').addEventListener('click', () => {
-            lastQuery = ''
-            search.focus()
-        })
-        $('rd-stage').onchange = $('rd-project').onchange = list
-        list()
+        // The input event also covers pasting, deleting and the native clear control.
+        search.addEventListener('input', applyFilters)
+        search.addEventListener('search', applyFilters)
+        search.addEventListener('compositionend', applyFilters)
+        search.addEventListener('change', applyFilters)
+        $('rd-stage').onchange = $('rd-project').onchange = applyFilters
+        buildGroups()
     }
     return {
         overview,

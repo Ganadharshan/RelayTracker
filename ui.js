@@ -270,6 +270,7 @@ function dirty(n) {
     pane.textContent = 'Checking edits…'
     clearTimeout(delays[n]);
     delays[n] = setTimeout(async () => {
+        if (!button.isConnected) return
         try {
             let res = await post('/action', payload)
             if (button.isConnected && payload.lead == $('lead' + n).value && payload.ask == $('ask' + n).value) {
@@ -279,7 +280,7 @@ function dirty(n) {
                 button.disabled = !Object.values(res.checks).every(Boolean) || data.drafts[n].hold
             }
         } catch (e) {
-            notify(e.message)
+            if (button.isConnected) notify(e.message)
         }
     }, 250)
 }
