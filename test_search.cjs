@@ -38,6 +38,16 @@ function select(id, value) {
     q(id).dispatchEvent(new w.Event('change', {bubbles: true}))
 }
 assert.equal(count(), 24)
+// Deliberately omit the input event. Both manual paths must read the field directly.
+search.value = 'Avery'
+q('#rd-submit').click()
+assert.equal(count(), 4)
+search.value = 'Daniel'
+search.dispatchEvent(new w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+assert.equal(count(), 1)
+search.value = ''
+q('#rd-submit').click()
+assert.equal(count(), 24)
 for (const query of ['av','ave','aver','avery','avery stone','  AVERY   STONE ']) type(query,4)
 type('avery stone?',0)
 type('Avery',4)
