@@ -9,7 +9,7 @@ let appearance
 try { appearance = localStorage.getItem('relay-theme') } catch {}
 document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'dark' : 'light')
 </script>
-<link rel="stylesheet" href="/design.css?v=8">
+<link rel="stylesheet" href="/design.css?v=9">
 </head>
 <body>
 <header>
@@ -107,4 +107,4 @@ document.documentElement.dataset.theme = appearance || (systemDark?.matches ? 'd
 </main>
 <div id="toast" hidden role="status"></div>
 <dialog id="decisionDialog" aria-labelledby="decisionTitle"></dialog><dialog id="reports" aria-label="Person report"></dialog><dialog id="studio"></dialog>
-<script src="/ui.js?v=8"></script><script src="/scene.js?v=8"></script></body></html>
+<script src="/ui.js?v=9"></script><script src="/scene.js?v=9"></script></body></html>

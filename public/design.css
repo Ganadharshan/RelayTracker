@@ -194,9 +194,6 @@ td b{font-weight:600;font-size:15px}td small{margin-top:3px}td details{margin-to
 .source:last-child{border:0}.source button{flex:none}.source b{font-weight:600}
 .mail-actions{margin-top:16px}.mail-actions .rewrite{margin-left:auto}.compare .rewrite{margin-left:0}
 .rewrite{color:var(--accent);background:var(--select)}
-.evidence{margin-top:24px}.evidence p{color:var(--sub);font-size:14px;max-width:760px}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:14px 0}
-.metrics strong{display:block;font-size:24px;font-weight:600;letter-spacing:-.02em}.metrics b{display:block;font-size:14px;font-weight:500}
 .event{display:flex;gap:16px;font-size:14px;margin:0;padding:9px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
 .event time{color:var(--sub);white-space:nowrap}
 label+.line{margin-top:14px}
@@ -257,7 +254,7 @@ body:not(.workspace),body:not(.workspace) header{background:var(--card)}
 @keyframes sunrise{from{opacity:0;translate:0 130px}to{opacity:1;translate:0 0}}
 @keyframes rise{from{opacity:0;translate:0 90px}to{opacity:1;translate:0 0}}
 
-@media(max-width:1100px){:root{--side:190px}.metrics{grid-template-columns:1fr 1fr}.desk{grid-template-columns:200px minmax(0,1fr)}}
+@media(max-width:1100px){:root{--side:190px}.desk{grid-template-columns:200px minmax(0,1fr)}}
 @media(max-width:900px){
  .workspace .brand{width:auto}.workspace main{margin:0;padding:22px 16px 40px}
  nav{position:static;width:auto;display:flex;gap:4px;overflow-x:auto;padding:8px 14px;border:0;border-bottom:1px solid var(--line)}
@@ -322,3 +319,22 @@ body:not(.workspace),body:not(.workspace) header{background:var(--card)}
  #reports::backdrop{background:none}
  body:has(#reports[open]),#reports{background:white;color:black;--line:#ccc;--sub:#444}
 }
+
+/* Conversation belongs to the draft it edits, including in comparison mode. */
+.chat-editor{margin:20px 0 16px;padding-top:16px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.chat-editor .prompts{margin-top:14px;gap:6px}
+.chat-editor .prompts button{padding:6px 11px;font-size:13px;min-height:32px;background:var(--page);border:1px solid var(--line)}
+.thread{max-height:min(390px,45dvh);overflow:auto;overscroll-behavior:contain}
+.thread:not(:empty){margin-top:12px}
+.my-message{width:fit-content;max-width:88%;margin:10px 0 14px auto;padding:10px 15px;border-radius:18px 18px 4px 18px;background:var(--select);white-space:pre-wrap}
+.revision{margin:0 0 10px;padding:2px 0 2px 14px;border-left:2px solid var(--accent)}
+.revision small{margin:4px 0}
+.revision button{margin-top:4px}
+.chat-editor .composer{display:flex;align-items:flex-end;gap:6px;border-radius:20px;padding:9px;background:var(--page);border:1px solid var(--line);margin:12px 0 8px}
+.composer:focus-within{border-color:var(--accent)}
+.mail .composer textarea{flex:1;width:auto;min-width:0;min-height:44px;max-height:150px;margin:0;padding:8px;background:transparent!important;outline:none;border:none;font-size:16px;line-height:1.4}
+.composer button{min-width:40px;min-height:40px}
+.composer button[aria-label="Send edit request"]{font-size:23px;padding:0;line-height:1}
+.thinking{animation:thinking 1s ease-in-out infinite alternate}
+@keyframes thinking{to{opacity:.6}}
+@media(max-width:640px){.chat-editor .prompts button,.chat-editor button{min-height:44px}.composer button{min-width:44px}}

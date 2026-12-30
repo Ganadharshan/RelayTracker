@@ -122,6 +122,42 @@ async function checkConnection(){
     assert.equal(el('connectionLabel').textContent,'OpenAI settings')
     assert.equal(win.document.body.classList.contains('busy'),false)
     assert(!JSON.stringify(win.localStorage).includes('pretend-key'))
+    const q = selector=>win.document.querySelector(selector)
+    assert.equal(q('.evidence'),null)
+    const editor = q('.chat-editor')
+    const box = editor.querySelector('textarea')
+    const submitChat = ()=>editor.querySelector('form').onsubmit({preventDefault(){}})
+    const requests=[]
+    win.fetch=async(url,options)=>{
+        const request=JSON.parse(options.body)
+        if(request.op==='action')return {ok:true,json:async()=>({checks:{},tips:[]})}
+        requests.push(request)
+        return {ok:true,json:async()=>({subject:'Progress update',lead:'Checking in.',ask:'Could you share an update?',caught:[]})}
+    }
+    box.value='Shorten this'
+    await submitChat()
+    assert.equal(requests[0].current.lead,before)
+    assert.equal(q('.letter textarea').value,before)
+    box.value='Make that warmer'
+    await submitChat()
+    assert.deepEqual(requests[1].history,['Shorten this'])
+    assert.equal(requests[1].current.subject,'Progress update')
+    const opening=q('.letter textarea')
+    opening.value='Typed after the preview'
+    editor.querySelector('[data-apply]').click()
+    assert.equal(opening.value,'Typed after the preview')
+    box.value='Try again'
+    await submitChat()
+    assert.deepEqual(requests[2].history,[])
+    assert.equal(requests[2].current.lead,opening.value)
+    editor.querySelector('[data-apply]').click()
+    assert.equal(opening.value,'Checking in.')
+    assert.equal(q('.mail input').value,'Progress update')
+    assert(q('.mail [id^=approve]').disabled)
+    q('.queue button:not([aria-current])').click()
+    assert(!q('.my-message'))
+    assert(!JSON.stringify(win.localStorage).includes('Shorten this'))
+    console.log('Chat preview, follow-up, stale edit protection, apply and recipient isolation passed.')
     win.close()
     console.log('Failed connection preserves draft and allows retry. Simulated connection passed.')
 }

@@ -6,17 +6,13 @@ writerDialog.addEventListener('close', () => writerDialog.replaceChildren())
 
 function disconnectWriter() {
     connection = null
+    conversations.clear()
     writerDialog.close()
     render()
     notify('OpenAI disconnected. Your drafts are unchanged.')
 }
 
-function openWriter(n, configure = false) {
-    if (configure || !connection) connectWriter()
-    else rewriteDraft(n)
-}
-
-function connectWriter() {
+function connectWriter(n) {
     writerDialog.innerHTML = `<div class="spread"><h2>Connect OpenAI</h2><button id="closeModel" aria-label="Close">×</button></div>
  <form id="modelForm" autocomplete="off"><fieldset id="modelFields">
  <label>OpenAI key<input type="password" id="modelKey" autocomplete="off" ${data.cloud?'placeholder="Leave blank to use OPENAI_API_KEY"':'required'}></label>
@@ -40,53 +36,8 @@ function connectWriter() {
             connection = config
             writerDialog.close()
             render()
-            notify('Connected. Rewrite one email, or write them all.')
-        } catch (error) {
-            status.className = 'warn'
-            status.textContent = error.message
-        } finally {
-            fields.disabled = false
-        }
-    }
-}
-
-function rewriteDraft(n) {
-    const d = data.drafts[n]
-    writerDialog.innerHTML = `<div class="spread"><h2>Rewrite for ${esc(d.name)}</h2><button id="closeModel" aria-label="Close">×</button></div>
- <form id="modelForm"><fieldset id="modelFields">
- <label>Tone<select id="tone"><option>Professional</option><option>Warm and appreciative</option><option>Direct and brief</option><option>Formal and diplomatic</option></select></label>
- <label>Directions (optional)<textarea id="style" maxlength="430" placeholder="For example, thank them for their time."></textarea></label>
- <small>${sends}</small>
- <button class="primary">Write it</button></fieldset></form><div role="status" id="modelStatus"></div><div id="suggestion"></div>`
-    writerDialog.showModal()
-    $('closeModel').onclick = () => writerDialog.close()
-    const form = $('modelForm')
-    form.onsubmit = async e => {
-        e.preventDefault()
-        const status = $('modelStatus'), fields = $('modelFields')
-        const style = $('tone').value + '. ' + $('style').value
-        fields.disabled = true
-        status.className = 'muted'
-        status.textContent = 'Writing and checking…'
-        $('suggestion').replaceChildren()
-        try {
-            const proposal = await call('model', {config: connection, name: d.name, style})
-            if (!form.isConnected || !writerDialog.open) return
-            status.className = 'good'
-            status.innerHTML = proposal.caught.length ? 'Relay sent the first version back and OpenAI fixed it.<small>' + proposal.caught.map(esc).join('<br>') + '</small>' : 'All checks passed.'
-            $('suggestion').innerHTML = `<p class="sample">${esc(proposal.lead)}\n\n<span class="muted">[Item details from the workbook]</span>\n\n${esc(proposal.ask)}</p><button class="primary" id="acceptText">Use this wording</button> <button id="discardText">Keep the current wording</button>`
-            $('discardText').onclick = () => writerDialog.close()
-            $('acceptText').onclick = () => {
-                const lead = $('lead' + n), ask = $('ask' + n)
-                lead.value = proposal.lead
-                ask.value = proposal.ask
-                lead.dataset.writer = 'OpenAI, ' + connection.model
-                lead.dataset.original = JSON.stringify([proposal.lead, proposal.ask])
-                dirty(n)
-                writerDialog.close()
-                notify('Added to the draft. Save or approve it when you are happy.')
-            }
-            $('acceptText').scrollIntoView({block: 'nearest'})
+            $('editor'+n)?.querySelector('textarea')?.focus()
+            notify('Connected. Describe an edit and send it for review.')
         } catch (error) {
             status.className = 'warn'
             status.textContent = error.message

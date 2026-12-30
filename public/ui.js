@@ -89,6 +89,7 @@ async function loadFile(f) {
         $('toast').hidden = true
         compare = false
         edits.clear()
+        conversations.clear()
         workbook = book
         keep(next.state)
         data = next.view
@@ -132,6 +133,9 @@ async function act(payload, message, undo) {
         const typed = edits.get(payload.name)
         if (typed && (!('lead' in payload) || payload.action === 'reset' || ['lead', 'ask', 'subject', 'extra'].every(k => typed[k] === payload[k]))) edits.delete(payload.name)
         if (['settings', 'defaults', 'restart'].includes(payload.action)) edits.clear()
+        if (['settings','defaults','restart'].includes(payload.action)) conversations.clear()
+        if (affected) conversations.delete(affected.name)
+        if (payload.name && payload.action !== 'edit') conversations.delete(payload.name)
         if (affected) edits.delete(affected.name)
         const y = window.scrollY
         render()
@@ -154,7 +158,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=8';
+        script.src = '/' + name + '.js?v=9';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -164,10 +168,10 @@ function lazy(name) {
     })
     return modules[name]
 }
-async function startWriter(n, config = false) {
+async function startWriter(n) {
     try {
         await lazy('studio')
-        if (tab === 'Drafts' && data.drafts[n]) openWriter(n, config)
+        if (tab === 'Drafts' && data.drafts[n]) connectWriter(n)
     } catch (e) {
         notify(e.message)
     }
@@ -339,17 +343,106 @@ function nextDraft() {
     review(next.name)
 }
 
-// Show the actual batch results separately from each manager's edits.
-function evidence() {
-    const q=data.quality
-    const cells=[
-      [q.wordingPassed,q.drafts,'Drafts match their stage','Before any edits'],
-      [q.itemsVerified,q.items,'Items match the workbook','Item, project, date, blocked work'],
-      [q.heldOutPassed,q.heldOutTotal,'Unseen cases written correctly','Kept out of the writer’s training'],
-      [q.probesPassed,q.probesTotal,'Planted errors caught','Test sentences, not your data']
-    ]
-    return `<details class="evidence"><summary>How well does the writer do?</summary>
-    <div class="metrics">${cells.map(([n,total,title,explain])=>`<div><strong>${total?n+' / '+total:'—'}</strong><b>${title}</b><small>${explain}</small></div>`).join('')}</div></details>`
+// Keep conversations in this tab only. A new workbook or changed source starts fresh.
+const conversations = new Map()
+function mountEditor(n) {
+    const host = $('editor'+n)
+    if (!host) return
+    const d = data.drafts[n]
+    const model = typeof connection !== 'undefined' && connection
+    const identity = JSON.stringify([d.keys,d.lines,d.stage,model?.model])
+    let thread = conversations.get(d.name)
+    if (!thread || thread.identity !== identity) {
+        thread = {identity, turns:[], text:thread?.identity && !JSON.parse(thread.identity)[3] ? thread.text : ''}
+        conversations.set(d.name, thread)
+    }
+    host.innerHTML = `<div class="spread"><h3>Email editor</h3>
+        <button class="link" type="button" data-clear-chat>Clear chat</button></div>
+        <small>${model?esc(model.model):'Connect OpenAI to edit by chat'} · Changes stay in preview until you apply them.</small>
+        <div role="log" aria-label="Edits for ${esc(d.name)}" class="thread" aria-live="polite"></div>
+        <div class="line prompts"><button>Make it warmer</button><button>Shorten the subject</button><button>Be more direct</button></div>
+        <form class="composer"><textarea aria-label="Describe edits for ${esc(d.name)}" rows="2" maxlength="500" placeholder="How should I change this email?"></textarea>
+        <button class="primary" aria-label="${model?'Send edit request':'Connect OpenAI'}">${model?'↑':'Connect'}</button></form>
+        <small>OpenAI receives the subject, opening, request, item details, workbook notes and recent instructions. Recipients, item lines and your added note stay fixed.</small>`
+    const find = selector => host.querySelector(selector)
+    const log = find('.thread'), form = find('form'), box = find('textarea')
+    const read = () => ({subject:$('subject'+n).value,lead:$('lead'+n).value,ask:$('ask'+n).value})
+    const same = (a,b) => JSON.stringify(a) === JSON.stringify(b)
+    const last = () => thread.turns.at(-1)
+    box.value = thread.text
+    box.oninput = () => { thread.text = box.value }
+    function paint() {
+        if (box.value !== thread.text) box.value = thread.text
+        const latest = last()
+        find('[data-clear-chat]').hidden = !thread.turns.length && !thread.busy
+        find('.prompts').hidden = !!thread.turns.length || !!thread.busy
+        find('form button').disabled = !!thread.busy
+        box.placeholder = latest ? 'What else should change?' : 'How should I change this email?'
+        log.innerHTML = thread.turns.map(t => `<div class="my-message">${esc(t.prompt)}</div>
+          <div class="revision"><b>${esc(t.subject)}</b><p>${esc(t.lead)}</p>
+          <small>${d.keys.length===1?'Item unchanged':d.keys.length+' items unchanged'}</small><p>${esc(t.ask)}</p>
+          ${t.applied?'<small>Applied to draft</small>':t===latest&&!thread.busy&&!t.stale?'<button type="button" class="primary" data-apply>Apply changes</button>':''}</div>`).join('') +
+          (thread.busy?`<div class="my-message">${esc(thread.busy)}</div><small class="thinking">Revising and checking…</small>`:'') +
+          (thread.error?`<p class="warn">${esc(thread.error)}</p>`:'')
+        log.scrollTop = log.scrollHeight
+        const apply = find('[data-apply]')
+        if (apply) apply.onclick = () => {
+            if (!same(read(),latest.original)) {
+                latest.stale = true
+                thread.error = 'The email changed. Ask again to revise the current wording.'
+                return paint()
+            }
+            for (const key of ['subject','lead','ask']) $(key+n).value = latest[key]
+            $('lead'+n).dataset.original = JSON.stringify([latest.lead,latest.ask])
+            $('lead'+n).dataset.writer = 'OpenAI, '+model.model
+            latest.applied = true
+            thread.error = ''
+            dirty(n)
+            paint()
+            notify('Applied to the draft. Review it before approving.')
+        }
+    }
+    thread.paint = paint
+    find('[data-clear-chat]').onclick = () => {
+        conversations.delete(d.name)
+        mountEditor(n)
+    }
+    for (const chip of host.querySelectorAll('.prompts button')) chip.onclick = () => {
+        box.value = thread.text = chip.textContent
+        box.focus()
+    }
+    box.onkeydown = e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault()
+            form.requestSubmit()
+        }
+    }
+    form.onsubmit = async e => {
+        e.preventDefault()
+        if (thread.busy || pending) return
+        if (!model) return startWriter(n)
+        const prompt = box.value.trim()
+        if (!prompt) return box.focus()
+        const original = read(), prior = last()
+        const follow = prior && !prior.stale && (prior.applied ?
+            same(original,{subject:prior.subject,lead:prior.lead,ask:prior.ask}) : same(original,prior.original))
+        const current = follow ? {subject:prior.subject,lead:prior.lead,ask:prior.ask} : original
+        const history = follow ? [...prior.history,prior.prompt].slice(-4) : []
+        thread.busy = prompt
+        thread.text = box.value = thread.error = ''
+        paint()
+        try {
+            const answer = await call('model',{config:model,task:'chat',name:d.name,style:prompt,current,history})
+            thread.turns.push({...answer,prompt,original,history})
+        } catch(error) {
+            thread.error = error.message
+            if (!thread.text) thread.text = prompt
+        } finally {
+            thread.busy = ''
+            if (conversations.get(d.name) === thread) thread.paint()
+        }
+    }
+    paint()
 }
 
 async function copyApproved(n) {
@@ -370,7 +463,7 @@ async function copyApproved(n) {
 }
 
 function resizeLetters() {
-    for(const field of document.querySelectorAll('.mail textarea:not([hidden])')){
+    for(const field of document.querySelectorAll('.letter textarea:not([hidden])')){
         field.style.height='auto'
         field.style.height=Math.max(42,field.scrollHeight+3)+'px'
     }
@@ -395,10 +488,9 @@ function cards() {
     const held = ds.length - open.length
     const sent = data.sent.length
     const connected = typeof connection !== 'undefined' && connection
-    const opened = $('view').querySelector('.evidence')?.open
     const state = d => d.hold ? 'On hold' : d.status === 'Draft' ? '' : d.status
     const shown = pair.slice(0, compare ? 2 : 1)
-    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])},true)">${connected?'OpenAI settings':'Connect OpenAI'}</button>${connected?'<button class="rewrite" onclick="writeAll()">Write all with OpenAI</button>':''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
+    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?'OpenAI settings':'Connect OpenAI'}</button>${connected?'<button class="rewrite" onclick="writeAll()">Write all with OpenAI</button>':''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
     <div class="${compare?'grid compare':'desk'}">${compare?'':`<div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
         const list=ds.filter(d=>d.stage===s)
         return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===pair[0]?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
@@ -419,17 +511,18 @@ function cards() {
  <textarea aria-label="Request" id="ask${n}" ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.ask)}</textarea>
  <textarea aria-label="Your note" id="extra${n}" maxlength="400" placeholder="Add a sentence of your own" ${buffer.extra?'':'hidden'} ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.extra||'')}</textarea>
  ${d.copying?`<p>${esc(d.copying)}</p>`:''}<p>Thanks,<br>${esc(d.owners.join(' and '))}</p></div>
+ ${locked||d.hold?'':`<section class="chat-editor" id="editor${n}"></section>`}
  <details ${passed<6?'open':''}><summary id="checkLabel${n}">${passed} of 6 checks passed</summary><div id="checks${n}" class="checklist">${checks(d.checks, d.tips)}</div><small>Wording from ${esc(d.source === 'Built-in writer' ? 'the built-in writer' : d.source === 'Edited' ? 'your edits' : d.source === 'Quick edit' ? 'a quick edit' : d.source)}. Item details come from the workbook and stay fixed.</small></details>
  <details><summary>${d.keys.length===1?'Item in this email':d.keys.length+' items in this email'}</summary>${data.rows.filter(i=>d.keys.includes(i.key)).map(i=>`<div class="source"><div><b>${esc(i.item)}</b><small>${esc(i.key)}, Register row ${i.registerRow}. ${esc(i.reason)}</small>${i.note?`<small>Note: ${esc(i.note)}</small>`:''}</div><button onclick="receipt(data.rows[${data.rows.indexOf(i)}].key)">Mark received</button></div>`).join('')}</details>
- <div class="line mail-actions"><button onclick="reportFor(data.drafts[${n}].name)">Person report</button>${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>${connected?`<button class="rewrite" ${d.hold?'disabled':''} onclick="startWriter(${n})">Rewrite with OpenAI</button>`:''}`}</div></article>`
-    }).join('') + '</div>' + evidence()
+ <div class="line mail-actions"><button onclick="reportFor(data.drafts[${n}].name)">Person report</button>${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>`}</div></article>`
+    }).join('') + '</div>'
     $('view').querySelector('.queue')?.addEventListener('click', e => {
         const button = e.target.closest('[data-person]')
         if (!button) return
         choosePerson(0, +button.dataset.person)
         $('view').querySelector('.queue [aria-current]')?.focus({preventScroll: true})
     })
-    if (opened) $('view').querySelector('.evidence').open = true
+    for (const name of shown) mountEditor(names.indexOf(name))
     resizeLetters()
     for (const [name, edit] of [...edits]) {
         const n = names.indexOf(name)

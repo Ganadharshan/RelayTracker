@@ -537,7 +537,6 @@ def current(raw, state):
 
 
 def present(data, state):
-    data["quality"] = ai.audit_drafts(data)
     for d in data["drafts"]:
         draft = state["reviews"].get(d["name"], {})
         if draft.get("keys") == d["keys"]:

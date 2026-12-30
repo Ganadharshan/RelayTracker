@@ -28,6 +28,12 @@ class StandIn(BaseHTTPRequestHandler):
                 dict(key="OI-003", quote="servicing brief is attached", kind="Reported sent"),
                 dict(key="OI-004", quote="made up", kind="Blocked"),
             ])
+        elif "current" in facts:
+            answer = dict(
+                lead="Checking in on the unit area schedule.",
+                ask="Could you share an update?",
+                subject="Due Friday" if facts["style"] == "invalid" else "Schedule update",
+            )
         elif "stage" in facts:
             slips = facts["style"] == "bad" or (
                 facts["style"] == "slips once" and "corrections" not in facts
@@ -71,6 +77,14 @@ with HTTPServer(("127.0.0.1", 0), StandIn) as server:
         sent = calls[-1]
         assert sent["text"]["format"]["strict"] and sent["store"] is False
         assert "Daniel" not in str(sent) and "pretend" not in str(sent)
+        chat = dict(task="chat", current=dict(subject="Checking in", lead="Following up.", ask="Any update?"), history=["Be concise"])
+        response = go(name="Daniel Cho", style="Make it warmer", **chat)
+        assert response["subject"] == "Schedule update"
+        sent = calls[-1]
+        assert json.loads(sent["input"])["history"] == chat["history"]
+        assert json.loads(sent["input"])["current"] == chat["current"]
+        assert "subject" in sent["text"]["format"]["schema"]["required"]
+        refused("Friday", style="invalid", **chat)
         fixed = go(name="Daniel Cho", style="slips once")
         assert fixed["caught"] == ["Remove “Friday” (date or number)."]
         refused("Friday", style="bad")

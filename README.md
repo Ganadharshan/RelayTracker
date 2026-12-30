@@ -35,7 +35,9 @@ If something in the workbook is missing or wrong, Relay doesn't guess. Omar has 
 
 Out of the box, a small neural network picks the opening and the request. It learned from 12 emails written for this project and runs without an account. It has a small vocabulary, so its emails sound alike.
 
-Under **Emails → Connect OpenAI**, paste your key and an available model name that supports structured responses. Test the connection, then rewrite one email or write all eligible drafts. Your key stays in memory for this tab. Requests use your account and include item details and notes. Each email still requires approval.
+Under **Emails → Connect OpenAI**, paste your key and an available model name that supports structured responses. Test the connection. In **Email editor**, type a request like “Keep the opening, but make the request more direct.” Press Enter to send or Shift + Enter for a new line. Refine the preview with follow-up messages, then select **Apply changes**. Review the draft and choose **Save edits** or **Approve**. To start fresh, use **Clear chat**. Each draft has its own conversation. The batch writer remains available for eligible drafts.
+
+Chat requests include the current subject, opening, request, and up to four recent instructions. The editor leaves recipients, item lines and your added note in place. Your key stays in memory for this tab. Requests use your account and include item details and notes. Each email still requires approval.
 
 Neither one gets to write the facts. Names, dates and items are copied from the workbook, and every email is checked for made-up dates, promises and threats. If OpenAI slips, Relay tells it what to fix and tries once more. The checks aren't perfect, so read the email before you approve it.
 
