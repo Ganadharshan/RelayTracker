@@ -36,7 +36,7 @@ async function test(){
             const result=await call('load')
             keep(result.state)
             data=result.view
-            pair=['Daniel Cho']
+            selectedName='Daniel Cho'
             go('Drafts')
         }
         window.check=()=>({data,connection})

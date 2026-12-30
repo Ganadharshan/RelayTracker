@@ -3,7 +3,7 @@ const esc = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const tag = t => '<span class="tag ' + esc(t) + '">' + esc(typeof stageName === 'function' ? stageName(t) : t) + '</span>'
 const revealButton = (text, id) => `<button class="reveal" id="${id}"><span>${esc(text)}</span><span aria-hidden="true">${esc(text)} <svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span></button>`
 let data, tab = 'Overview',
-    timer, pair = [],
+    timer, selectedName = null,
     replyUpdates = [],
     pending = false
 
@@ -89,13 +89,12 @@ async function loadFile(f) {
         const book = await readFile(f)
         const [next] = await Promise.all([call('load', {}, book), lazy('dashboard')])
         $('toast').hidden = true
-        compare = false
         edits.clear()
         conversations.clear()
         workbook = book
         keep(next.state)
         data = next.view
-        pair = []
+        selectedName = null
         draftReply = {name: '', text: ''}
         projectDesk.clear()
         $('filename').textContent = f.name
@@ -162,7 +161,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=14';
+        script.src = '/' + name + '.js?v=15';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -206,7 +205,6 @@ async function startWriter(n,preferred) {
         notify(e.message)
     }
 }
-let compare = false
 
 function go(t) {
     tab = t
@@ -276,8 +274,7 @@ function render() {
         dashboard(due.length)
         $('nextTask').onclick = () => {
             if (due.length) {
-                pair = [(due.find(x => x.stage == 'Friendly') || due[0]).name];
-                compare = false;
+                selectedName = (due.find(x => x.stage == 'Friendly') || due[0]).name
                 go('Drafts')
             } else go('Data issues')
         }
@@ -300,7 +297,7 @@ function activity() {
     $('view').querySelectorAll('[data-undo]').forEach(b => b.onclick = () => act({action: 'unreceive', key: data.received[b.dataset.undo].key}, 'Back on the open list'))
     $('view').querySelectorAll('[data-unsend]').forEach(b => b.onclick = () => act({action: 'unsend', name: data.sent[b.dataset.unsend].name}, 'Sent mark removed'))
     $('restart').onclick = () => confirmDecision('Start over?', 'This clears every approval, receipt, note and rule change you made for this workbook. It cannot be undone.', 'Start over', () => {
-        pair = []
+        selectedName = null
         act({action: 'restart'}, 'Back to the original workbook')
     })
 }
@@ -390,7 +387,7 @@ function settings() {
         const rebuild=reset||payload.gap!==data.gap||payload.threshold!==data.threshold
         const commit=async()=>{
             if(await act(payload,reset?'Workbook rules restored':'Rules updated')){
-                if(rebuild)pair=[]
+                if(rebuild)selectedName=null
                 if(tab==='Settings')go('Overview')
             }
         }
@@ -402,8 +399,7 @@ function settings() {
     $('defaults').onclick=()=>save(true)
 }
 function review(name) {
-    if (!compare) pair = [name]
-    else pair = [name, ...pair.filter(n => n !== name)].slice(0, 2)
+    selectedName = name
     go('Drafts')
 }
 
@@ -416,7 +412,7 @@ const ready = d => !d.hold && Object.values(d.checks).every(Boolean)
 
 function nextDraft() {
     const ordered = queue()
-    const current = ordered.findIndex(d => d.name === pair[0])
+    const current = ordered.findIndex(d => d.name === selectedName)
     const next = [...ordered.slice(current + 1), ...ordered.slice(0, Math.max(current, 0))].find(d => d.status === 'Draft' && ready(d))
     if (!next) return notify('That was the last one.')
     review(next.name)
@@ -616,16 +612,15 @@ function compareTones(n) {
     const draft=data.drafts[n], state=syncTone(n)
     const {subject,extra}=draftPayload(n,'check')
     const modal=$('tones')
-    const positions=[state.position,state.position===4?0:4]
+    const positions=[0,4]
+    const labels=['Friendly (warm)','Courteous','Neutral','Concise','Firm (direct)','My wording']
     const signature=position=>JSON.stringify(toneWords(draft,state,position))
-    // A saved draft may already use one of the presets.
-    if(signature(positions[0])===signature(positions[1]))positions[1]=0
     modal.innerHTML=`<div class="spread"><h2 id="tonesTitle">Compare tones</h2><button id="closeTones">Close</button></div>
-        <div class="spread"><p><b>${esc(draft.name)}</b> · ${esc(draft.email)}</p>${tag(draft.stage)}</div>
+        <div class="spread"><p><b>${esc(draft.name)}</b> · ${esc(draft.email)}</p><span>Reminder stage · ${tag(draft.stage)}</span></div>
         ${draft.copy?'<small>Copy · '+esc(draft.copy)+'</small>':''}
         <p>${esc(subject||draft.standardSubject)}</p>
         <div class="tone-pair">${positions.map((pos,i)=>`<section>
-            <label>Version ${i+1}<select aria-label="Tone for version ${i+1}">${toneNames.map((name,j)=>`<option value="${j}" ${j===pos?'selected':''}>${name}</option>`).join('')}</select></label>
+            <label>Version ${i+1}<select aria-label="Tone for version ${i+1}">${labels.map((name,j)=>`<option value="${j}" ${j===pos?'selected':''}>${name}</option>`).join('')}</select></label>
             <p>Hi ${esc(draft.name.split(' ')[0])},</p>
             <p class="tone-wording"></p><div class="facts">${esc(draft.lines.join('\n\n'))}</div>
             <p class="tone-wording"></p>${extra?'<p>'+esc(extra)+'</p>':''}
@@ -641,7 +636,7 @@ function compareTones(n) {
             const words=toneWords(draft,state,position)
             panel.querySelectorAll('.tone-wording').forEach((p,j)=>p.textContent=words[j])
             const use=panel.querySelector('button')
-            use.textContent=position===state.position?'Keep current wording':position===5?'Restore my wording':'Use '+toneNames[position].toLowerCase()+' wording'
+            use.textContent=position===state.position?'Keep current wording':position===5?'Restore my wording':'Use '+labels[position].split(' ')[0].toLowerCase()+' wording'
             use.onclick=()=>{
                 modal.close()
                 if(data.drafts[n]===draft && $('tone'+n))setTone(n,position)
@@ -661,45 +656,34 @@ function cards() {
         $('view').innerHTML = '<div class="panel">No emails to write. Nothing overdue is ready for a reminder.</div>';
         return
     }
-    if(ds.length<2)compare=false
     const names = ds.map(d => d.name)
-    pair = pair.filter(n => names.includes(n))
-    for (let s of ['Friendly', 'Firm', ...ds.map(d => d.stage)]) {
-        if (pair.length >= 2) break
-        if (pair.length && ds.find(d => d.name === pair[0]).stage === s && ds.some(d => d.stage !== s)) continue
-        let option = ds.find(d => d.stage == s && !pair.includes(d.name))
-        if (option) pair.push(option.name)
-    }
+    if (!names.includes(selectedName)) selectedName = (ds.find(d=>d.stage==='Friendly') || ds[0]).name
+    const n=names.indexOf(selectedName), d=ds[n], locked=d.status!=='Draft'
+    const buffer=edits.get(selectedName)||d, edited=edits.has(selectedName)
+    const passed=Object.values(d.checks).filter(Boolean).length
     const open = ds.filter(d => !d.hold)
     const reviewed = open.filter(d => d.status !== 'Draft').length
     const held = ds.length - open.length
     const sent = data.sent.length
     const connected = typeof connection !== 'undefined' && connection
     const state = d => d.hold ? 'On hold' : d.status === 'Draft' ? '' : d.status
-    const shown = pair.slice(0, compare ? 2 : 1)
-    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button hidden id="enableNano" class="primary">Enable free AI</button><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?esc(connection.label)+' settings':'Connect a model'}</button>${connected?`<button class="rewrite" onclick="writeAll()">Write all with ${esc(connection.label)}</button>`:''}<button id="compareRecipients" aria-pressed="${compare}" ${ds.length<2&&!compare?'disabled':''}>${compare?'One at a time':'Compare recipients'}</button></div></div>
-    <div class="${compare?'grid compare':'desk'}">${compare?'':`<div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
+    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button hidden id="enableNano" class="primary">Enable free AI</button><button id="connectionLabel" onclick="startWriter(${n})">${connected?esc(connection.label)+' settings':'Connect a model'}</button>${connected?`<button class="rewrite" onclick="writeAll()">Write all with ${esc(connection.label)}</button>`:''}${locked?'':`<button id="compareTones${n}" aria-haspopup="dialog">Compare tones</button>`}</div></div>
+    <div class="desk"><div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
         const list=ds.filter(d=>d.stage===s)
-        return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===pair[0]?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
-    }).join('')}</div>`}` + shown.map((name, j) => {
-        const n = names.indexOf(name),
-            d = ds[n],
-            locked = d.status != 'Draft',
-            buffer = edits.get(name) || d,
-            edited = edits.has(name),
-            passed = Object.values(d.checks).filter(Boolean).length
-        return `<article class="panel mail"><div class="spread">${compare?`<select aria-label="Compare recipient ${j+1}" onchange="choosePerson(${j},+this.value)">${queue().map(x=>`<option value="${names.indexOf(x.name)}" ${x.name===name?'selected':''}>${esc(x.name)}${state(x)?' ('+state(x).toLowerCase()+')':''}</option>`).join('')}</select>`:`<h2>${esc(d.name)}</h2>`}${tag(d.stage)}</div>
+        return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===selectedName?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
+    }).join('')}</div>
+    <article class="panel mail"><div class="spread"><h2>${esc(d.name)}</h2>${tag(d.stage)}</div>
  <dl><dt>To</dt><dd>${esc(d.email)}</dd>${d.copy?`<dt>Copy</dt><dd>${esc(d.copyName)}, ${esc(d.copy)}</dd>`:''}<dt>From</dt><dd>${esc(d.owners.join(' and '))}</dd><dt>Subject</dt><dd>${locked?`<b>${esc(d.subject)}</b>`:`<input id="subject${n}" aria-label="Subject" maxlength="150" value="${esc(buffer.subject??d.subject)}" oninput="dirty(${n})">`}</dd></dl>
- ${locked?'':`<div class="quick" role="group" aria-label="Quick edits">${compare?Object.keys(d.quick).map(q=>`<button onclick="quickEdit(${n},'${q}')">${q}</button>`).join(''):`
+ ${locked?'':`<div class="quick" role="group" aria-label="Quick edits">
  <div class="tone-strip">
-   <div class="spread"><label for="tone${n}">Tone · <output id="toneLabel${n}">Neutral</output></label><button id="compareTones${n}">Compare tones</button></div>
+   <div class="spread"><label for="tone${n}">Tone · <output id="toneLabel${n}">Neutral</output></label></div>
    <input type="range" min="0" max="4" step="1" value="2" id="tone${n}" aria-label="Email tone" aria-describedby="toneHint${n}">
    <div class="tone-scale"><span>Warm</span><button class="link" id="neutralTone${n}">Neutral</button><span>Direct</span></div>
    <small id="toneHint${n}">Slide to change the opening and request. Choose Neutral for a balanced tone.</small>
    <button hidden class="link" id="restoreTone${n}">Restore my wording</button>
- </div>`}<button id="addNote${n}" ${buffer.extra?'hidden':''} onclick="openNote(${n})">Add a note</button></div>`}
+ </div><button id="addNote${n}" ${buffer.extra?'hidden':''} onclick="openNote(${n})">Add a note</button></div>`}
  ${d.hold?'<p class="warn">On hold. '+esc(d.fix)+'</p>':''}
- <div class="letter"><p>Hi ${esc(name.split(' ')[0])},</p>
+ <div class="letter"><p>Hi ${esc(d.name.split(' ')[0])},</p>
  <textarea aria-label="Opening" id="lead${n}" ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.lead)}</textarea>
  <div class="facts">${esc(d.lines.join('\n\n'))}</div>
  <textarea aria-label="Request" id="ask${n}" ${locked?'readonly':''} oninput="dirty(${n})">${esc(buffer.ask)}</textarea>
@@ -708,33 +692,23 @@ function cards() {
  ${locked||d.hold?'':`<section class="chat-editor" id="editor${n}"></section>`}
  <details ${passed<6?'open':''}><summary id="checkLabel${n}">${passed} of 6 checks passed</summary><div id="checks${n}" class="checklist">${checks(d.checks, d.tips)}</div><small>Wording from ${esc(d.source === 'Built-in writer' ? 'the built-in writer' : d.source === 'Edited' ? 'your edits' : d.source === 'Quick edit' ? 'a quick edit' : d.source)}. Item details come from the workbook and stay fixed.</small></details>
  <details><summary>${d.keys.length===1?'Item in this email':d.keys.length+' items in this email'}</summary>${data.rows.filter(i=>d.keys.includes(i.key)).map(i=>`<div class="source"><div><b>${esc(i.item)}</b><small>${esc(i.key)}, Register row ${i.registerRow}. ${esc(i.reason)}</small>${i.note?`<small>Note: ${esc(i.note)}</small>`:''}</div><button onclick="receipt(data.rows[${data.rows.indexOf(i)}].key)">Mark received</button></div>`).join('')}</details>
- <div class="line mail-actions"><button onclick="reportFor(data.drafts[${n}].name)">Person report</button>${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>`}</div></article>`
-    }).join('') + '</div>'
+ <div class="line mail-actions"><button onclick="reportFor(data.drafts[${n}].name)">Person report</button>${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>`}</div></article></div>`
     $('view').querySelector('.queue')?.addEventListener('click', e => {
         const button = e.target.closest('[data-person]')
         if (!button) return
-        choosePerson(0, +button.dataset.person)
+        selectedName=names[+button.dataset.person]
+        cards()
         $('view').querySelector('.queue [aria-current]')?.focus({preventScroll: true})
     })
-    $('compareRecipients').onclick=()=>{compare=!compare;cards()}
-    if(!connected) offerNano(names.indexOf(pair[0]))
-    for (const name of shown) mountEditor(names.indexOf(name))
+    if(!connected) offerNano(n)
+    mountEditor(n)
     resizeLetters()
-    for (const [name, edit] of [...edits]) {
-        const n = names.indexOf(name)
-        if ($('approve' + n)) {
-            $('lead' + n).dataset.original = JSON.stringify([edit.lead, edit.ask])
-            $('lead' + n).dataset.writer = edit.source
-            dirty(n)
-        }
+    if (edited && !locked) {
+        $('lead'+n).dataset.original = JSON.stringify([buffer.lead, buffer.ask])
+        $('lead'+n).dataset.writer = buffer.source
+        dirty(n)
     }
-    if(!compare)bindTone(names.indexOf(pair[0]))
-}
-
-function choosePerson(j, n) {
-    if (pair.includes(data.drafts[n].name)) pair.reverse();
-    else pair[j] = data.drafts[n].name;
-    cards()
+    if(!locked)bindTone(n)
 }
 
 function checks(set, tips = []) {
@@ -795,15 +769,6 @@ function dirty(n) {
             pane.closest('details').open = true
         }
     }, 250)
-}
-
-function quickEdit(n, name) {
-    const [lead, ask] = data.drafts[n].quick[name]
-    $('lead' + n).value = lead
-    $('ask' + n).value = ask
-    $('lead' + n).dataset.original = JSON.stringify([lead, ask])
-    $('lead' + n).dataset.writer = 'Quick edit'
-    dirty(n)
 }
 
 function openNote(n) {
