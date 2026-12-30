@@ -60,6 +60,13 @@ with HTTPServer(("127.0.0.1", 0), StandIn) as server:
     with patch.object(models, "ENDPOINT", f"http://127.0.0.1:{server.server_port}"):
         go = lambda **p: models.preview(dict(config=config, **p), data)
         assert go(task="test")["ready"]
+        with patch.object(models, "ask_model", return_value={"ready":False}):
+            try:
+                go(task="test")
+            except ValueError as error:
+                assert "confirm" in str(error)
+            else:
+                raise AssertionError("Connection accepted a negative response")
         assert go(name="Daniel Cho", style="short")["caught"] == []
         sent = calls[-1]
         assert sent["text"]["format"]["strict"] and sent["store"] is False

@@ -44,6 +44,7 @@ const projectDesk = (() => {
             const el = e.target.closest('button')
             if (!el) return
             const key = el.dataset
+            if ('personReport' in key) return reportFor(key.personReport)
             if ('review' in key) return review(data.rows[+key.review].name)
             if ('receipt' in key) return receipt(data.rows[+key.receipt].key)
             if ('dot' in key) {
@@ -318,7 +319,7 @@ const projectDesk = (() => {
         const groups = byName(subset(), grouping)
         const indices = new Map(data.rows.map((row, index) => [row, index]))
         $('rd-groups').innerHTML = groups.map(([title, group]) => `<section class="panel">
-      <div class="spread"><h3>${esc(title)}</h3><small><span data-count></span> <span data-unit></span>, <span data-drafts></span> in emails${grouping==='project'?`<button class="link" data-summary="${esc(title)}">Copy summary</button>`:''}</small></div>
+      <div class="spread"><h3>${esc(title)}</h3><small><span data-count></span> <span data-unit></span>, <span data-drafts></span> in emails${grouping==='project'?`<button class="link" data-summary="${esc(title)}">Copy summary</button>`:`<button class="link" data-person-report="${esc(title)}">Person report</button>`}</small></div>
       <div class="rd-table"><table><thead><tr><th style="width:36%">Item</th><th style="width:14%">${grouping==='project'?'Owed by':'Project'}</th><th style="width:11%">Due</th><th style="width:17%">Stage</th><th style="width:22%"><span class="sr">Actions</span></th></tr></thead>
       <tbody>${group.sort(rank).map(r=>{
         const index=indices.get(r)
@@ -351,7 +352,7 @@ const projectDesk = (() => {
         const hint = {Overdue: '', 'Due soon': 'Due today or in the next ' + plural(data.window, 'day') + '. No reminder needed yet.', 'Data issues': 'Correct these cells in the workbook, then open it again.'}[tab]
         $('view').innerHTML = `<div class="rd"><section class="rd-filter">
       <div class="rd-tools"><div class="views" role="group" aria-label="Show">${Object.keys(labels).map(v=>`<button data-view="${v}" aria-pressed="${v===tab}">${labels[v]} <span>${count[v]}</span></button>`).join('')}</div>
-      <input type="search" id="rd-search" aria-label="Search items" autocomplete="off" aria-controls="rd-groups" placeholder="Search a person, item or project"></div>
+      <input type="search" id="rd-search" aria-label="Search items" autocomplete="off" aria-controls="rd-groups" placeholder="Search a person, item or project"><button id="rd-submit">Search</button></div>
       <div class="rd-tools"><div class="switcher" role="group" aria-label="Group items" data-active="${grouping}"><button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
       <button data-group="name" aria-pressed="${grouping==='name'}">By person</button></div>
       <select id="rd-project" aria-label="Project"><option value="">All projects</option>${byName(rows,'project').map(([name])=>`<option ${filters.project===name?'selected':''}>${esc(name)}</option>`).join('')}</select>
@@ -360,6 +361,7 @@ const projectDesk = (() => {
       <div id="rd-groups" class="rd"></div><section id="rd-empty" class="panel" hidden>${rows.length?'Nothing matches. Clear the filters to see everything.':tab==='Data issues'?'Nothing to fix.':tab==='Due soon'?'Nothing is due soon.':'Nothing is overdue.'}</section></div>`
         bind()
         const search = $('rd-search')
+        $('rd-submit').onclick = applyFilters
         search.value = filters.query
         // The input event also covers pasting, deleting and the native clear control.
         search.addEventListener('keydown', event => {

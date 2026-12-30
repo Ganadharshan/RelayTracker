@@ -275,3 +275,50 @@ body:not(.workspace),body:not(.workspace) header{background:var(--card)}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.drawing-back,.drawing-mid,.drawing-front{transform:none!important}}
 #rules{max-width:480px}
+
+/* A stack of plans lifts as Relay works. */
+.busy .brand svg{animation:lift .95s ease-in-out infinite}
+.busy #modelStatus:not(:empty)::before{content:"";display:inline-block;width:12px;height:12px;margin-right:9px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:turn .8s linear infinite}
+@keyframes lift{50%{transform:translateY(-4px) rotate(-7deg)}}
+@keyframes turn{to{transform:rotate(360deg)}}
+#reports{width:min(640px,96vw)}
+#reports select{max-width:65vw}
+.brief{margin:20px 0;overflow-wrap:anywhere}
+.brief h2{font-size:28px}
+.brief article{border-top:1px solid var(--line);padding:12px 0;break-inside:avoid}
+.bands{display:flex;height:10px;border-radius:6px;overflow:hidden;print-color-adjust:exact}
+.bands i{animation:growBand .38s ease-out;transform-origin:left}
+@keyframes growBand{from{transform:scaleX(.1)}}
+.row-actions{white-space:normal}
+.row-actions button{margin-bottom:4px}
+@media(max-width:1080px){
+ .rd-table table,.rd-table tbody{display:block;min-width:0}
+ .rd-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .rd-table tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:16px 0;border-top:1px solid var(--line)}
+ .rd-table tbody tr td{display:block;min-width:0;padding:0;border:0;overflow-wrap:anywhere}
+ .rd-table td:first-child,.rd-table td:last-child{grid-column:1/-1}
+ .rd-table td:nth-child(3)::before{content:"Due ";color:var(--sub)}
+ .rd-table td:nth-child(4){grid-column:1/-1}
+ .row-actions{text-align:left}.row-actions button{margin:0 6px 4px 0;min-height:44px}
+}
+@media(max-width:640px){
+ .workspace header{padding:0 10px;gap:4px}.workspace .actions{gap:4px}
+ .workspace .actions button{font-size:13px;padding:8px;min-height:44px}
+ .workspace .brand{font-size:16px;gap:4px}
+ .views{width:100%;flex-wrap:wrap}.views button{padding-inline:7px;flex:auto}
+ .rd-tools, .rd-filter, .panel, .mail, .queue, .desk, .grid, .views{min-width:0;overflow-wrap:anywhere}
+ .rd-tools select{flex:1;min-width:0}
+ #rd-search{flex:1 1 55%;min-width:0}
+ input,select,textarea,dialog input{font-size:16px}
+ button,.switcher button,.quick button{min-height:44px}
+ .mail-actions .rewrite{margin-left:0}
+ .mail select{max-width:100%}
+ dialog{padding:18px}
+}
+@media(max-width:370px){.workspace .brand{font-size:0;gap:0}}
+@media print{
+ body:has(#reports[open]) > :not(#reports),#reports > :not(#snapshot){display:none!important}
+ #reports[open]{position:static;display:block;max-height:none;max-width:none;width:100%;padding:0;overflow:visible;margin:0;box-shadow:none}
+ #reports::backdrop{background:none}
+ body:has(#reports[open]),#reports{background:white;color:black;--line:#ccc;--sub:#444}
+}

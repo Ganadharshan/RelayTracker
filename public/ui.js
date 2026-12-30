@@ -26,7 +26,17 @@ function notify(message, undo) {
     timer = setTimeout(() => toast.hidden = true, undo ? 8000 : 4800)
 }
 
-async function call(op, payload = {}, book = workbook) {
+let activeRequests = 0
+async function call(...args) {
+    activeRequests++
+    document.body.classList.add('busy')
+    try {
+        return await requestRelay(...args)
+    } finally {
+        if (!--activeRequests) document.body.classList.remove('busy')
+    }
+}
+async function requestRelay(op, payload = {}, book = workbook) {
     let r
     try {
         r = await fetch('/api', {
@@ -144,7 +154,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=7';
+        script.src = '/' + name + '.js?v=8';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -221,7 +231,8 @@ function navigation() {
         const button = e.target.closest('[data-tab]')
         if (button) go(button.dataset.tab)
     }
-    $('heading').innerHTML = `<div class="spread"><h1 tabindex="-1" ${tab==='Overview'?'class="sr"':''}>${pageName(tab)}</h1>${meta('Today is ' + shortDate(data.today) + ', ' + data.today.slice(0, 4), data.rows.length + ' of ' + data.total + ' items open', data.custom && 'Your rules: ' + data.gap + ' days between reminders')}</div>`
+    $('heading').innerHTML = `<div class="spread"><h1 tabindex="-1" ${tab==='Overview'?'class="sr"':''}>${pageName(tab)}</h1>${meta('Today is ' + shortDate(data.today) + ', ' + data.today.slice(0, 4), data.rows.length + ' of ' + data.total + ' items open', data.custom && 'Your rules: ' + data.gap + ' days between reminders')}<button id="openReport">Person report</button></div>`
+    $('openReport').onclick = () => reportFor()
 }
 
 function render() {
@@ -410,7 +421,7 @@ function cards() {
  ${d.copying?`<p>${esc(d.copying)}</p>`:''}<p>Thanks,<br>${esc(d.owners.join(' and '))}</p></div>
  <details ${passed<6?'open':''}><summary id="checkLabel${n}">${passed} of 6 checks passed</summary><div id="checks${n}" class="checklist">${checks(d.checks, d.tips)}</div><small>Wording from ${esc(d.source === 'Built-in writer' ? 'the built-in writer' : d.source === 'Edited' ? 'your edits' : d.source === 'Quick edit' ? 'a quick edit' : d.source)}. Item details come from the workbook and stay fixed.</small></details>
  <details><summary>${d.keys.length===1?'Item in this email':d.keys.length+' items in this email'}</summary>${data.rows.filter(i=>d.keys.includes(i.key)).map(i=>`<div class="source"><div><b>${esc(i.item)}</b><small>${esc(i.key)}, Register row ${i.registerRow}. ${esc(i.reason)}</small>${i.note?`<small>Note: ${esc(i.note)}</small>`:''}</div><button onclick="receipt(data.rows[${data.rows.indexOf(i)}].key)">Mark received</button></div>`).join('')}</details>
- <div class="line mail-actions">${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>${connected?`<button class="rewrite" ${d.hold?'disabled':''} onclick="startWriter(${n})">Rewrite with OpenAI</button>`:''}`}</div></article>`
+ <div class="line mail-actions"><button onclick="reportFor(data.drafts[${n}].name)">Person report</button>${locked?tag(d.status)+(d.status==='Approved'?`<button class="primary" onclick="copyApproved(${n})">Copy email</button><button onclick="markSent(${n})">Mark as sent</button><button onclick="nextDraft()">Next email</button><textarea hidden readonly id="copy${n}" aria-label="Approved email"></textarea>`:'')+`<button onclick="decision(${n},'edit')">Edit</button>`:`<button class="primary" id="approve${n}" ${ready(d)?'':'disabled'} onclick="decision(${n},'approve')">Approve</button><button onclick="decision(${n},'skip')">Skip</button><button id="save${n}" ${edited?'':'hidden'} onclick="decision(${n},'edit')">Save edits</button><button id="reset${n}" ${edited||d.source!=='Built-in writer'?'':'hidden'} onclick="decision(${n},'reset')">Reset wording</button>${connected?`<button class="rewrite" ${d.hold?'disabled':''} onclick="startWriter(${n})">Rewrite with OpenAI</button>`:''}`}</div></article>`
     }).join('') + '</div>' + evidence()
     $('view').querySelector('.queue')?.addEventListener('click', e => {
         const button = e.target.closest('[data-person]')
@@ -597,3 +608,55 @@ document.addEventListener('drop', e => {
 window.addEventListener('beforeunload', e => {
     if (edits.size) e.preventDefault()
 })
+
+// The preview, downloadable document and print view share the same snapshot.
+// Only the selected person's register fields leave this page.
+function reportFor(person) {
+    const modal = $('reports')
+    const names = [...new Set([...data.rows, ...data.closed].map(r => r.name).filter(Boolean))].sort()
+    if (!names.length) return notify('No named people in this workbook.')
+    modal.innerHTML = `<div class="spread"><label>Person <select id="reportName">${names.map(n =>
+        `<option ${n===person?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+        <button id="closeReport">Close</button></div>
+        <div id="snapshot"></div><div class="line">
+        <button class="primary" id="saveReport">Download report</button>
+        <button id="printReport">Print or save as PDF</button></div>`
+    $('closeReport').onclick = () => modal.close()
+    $('printReport').onclick = () => window.print()
+    const select = $('reportName')
+    select.onchange = () => {
+        const name = select.value
+        const rows = data.rows.filter(r => r.name === name).sort((a,b) => (a.due || '9999').localeCompare(b.due || '9999'))
+        const closed = data.closed.filter(r => r.name === name)
+        const late = rows.filter(r => r.late > 0).length
+        const missing = rows.filter(r => r.late === null).length
+        const counts = [['Overdue',late,'#c54246'],['Not yet late',rows.length-late-missing,'#3978bf'],
+            ['Missing date',missing,'#b16e11'],['Received',closed.filter(r=>r.status==='Received').length,'#158061'],
+            ['Cancelled',closed.filter(r=>r.status==='Cancelled').length,'#767681']]
+        const draft = data.drafts.find(d => d.name===name)
+        const markup = `<section class="brief"><small>Relay · Work summary · ${esc(data.today)}</small>
+          <h2>${esc(name)}</h2><p>${rows.length} open · ${rows.filter(r=>r.block).length} blocking other work</p>
+          <div class="bands" aria-hidden="true">${counts.map(([,n,color])=>n?`<i style="flex:${n};background:${color}"></i>`:'').join('')}</div>
+          <p>${counts.filter(([,n])=>n).map(([label,n])=>label+' '+n).join(' · ')}</p>
+          <p>${draft?esc(draft.stage)+' reminder · '+(draft.hold?'On hold':esc(draft.status))+' · '+draft.keys.length+' included':'No current reminder'}</p>
+          ${rows.map(r=>`<article><b>${esc(r.item)}</b><div>${esc(r.project)} · ${esc(r.key)} · ${esc(r.priority)} priority</div>
+            <div>Due ${esc(r.due||'date missing')}${r.late>0?' · '+r.late+' days late':''} · ${esc(stageName(r.stage))}${r.resume?' until '+esc(r.resume):''}</div>
+            <div>Previous reminders · ${esc(r.count)}${r.last?' · Last '+esc(r.last):''}</div>
+            ${r.block?'<div>Holding up '+esc(r.block)+'</div>':''}
+            ${r.issues.length?'<div>Check · '+esc(r.issues.join(' · '))+'</div>':''}</article>`).join('')}
+          ${closed.map(r=>`<article><b>${esc(r.item)}</b><div>${esc(r.project)} · ${esc(r.key)} · ${esc(r.status)} ${esc(r.date)}</div></article>`).join('')}
+          </section>`
+        $('snapshot').innerHTML = markup
+        $('saveReport').onclick = () => {
+            const doc = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(name)} · Work summary</title>
+            <style>body{max-width:680px;margin:auto;padding:5%;font:15px/1.5 system-ui;color:#202327;overflow-wrap:anywhere}h2{font-size:28px;margin:8px 0}.bands{display:flex;height:10px;border-radius:6px;overflow:hidden;print-color-adjust:exact}article{border-top:1px solid #ddd;padding:12px 0;break-inside:avoid}</style>${markup}</html>`
+            const link = document.createElement('a')
+            link.href = URL.createObjectURL(new Blob([doc],{type:'text/html;charset=utf-8'}))
+            link.download = 'Relay-'+name.replace(/[^a-z0-9-]+/gi,'-')+'-'+data.today+'.html'
+            link.click()
+            setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+        }
+    }
+    select.onchange()
+    modal.showModal()
+}

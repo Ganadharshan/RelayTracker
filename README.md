@@ -24,6 +24,7 @@ A browser tab opens. Choose the Project 1 sample workbook and you should see 24 
 - **Items** shows what's overdue, by project or by person. Mark something received and it leaves the list.
 - **Emails** has the reminders, from friendly to firm. Change the subject or the wording, pick a shorter or warmer version, add a note, then approve. Once you've sent it yourself, mark it as sent and Relay waits seven days before asking again.
 - **Replies** takes a pasted reply and suggests which items it's about.
+- **Person report** shows all work for one person across projects, even when a search filter is active. Download a standalone report or print it to a portable document file. Review it before sharing.
 - **Export Excel** saves everything to a new copy of the workbook.
 
 The rules come from the workbook's Settings tab. To wait 10 days between reminders instead of 7, change it there or on Relay's Settings page.
@@ -34,7 +35,7 @@ If something in the workbook is missing or wrong, Relay doesn't guess. Omar has 
 
 Out of the box, a small neural network picks the opening and the request. It learned from 12 emails written for this project and runs without an account. It has a small vocabulary, so its emails sound alike.
 
-Connect an OpenAI key and `gpt-6-luna` writes them instead, using each item's details and notes.
+Under **Emails → Connect OpenAI**, paste your key and an available model name that supports structured responses. Test the connection, then rewrite one email or write all eligible drafts. Your key stays in memory for this tab. Requests use your account and include item details and notes. Each email still requires approval.
 
 Neither one gets to write the facts. Names, dates and items are copied from the workbook, and every email is checked for made-up dates, promises and threats. If OpenAI slips, Relay tells it what to fix and tries once more. The checks aren't perfect, so read the email before you approve it.
 

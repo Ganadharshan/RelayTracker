@@ -208,6 +208,7 @@ def process(raw, received=(), export=False, options=None, notes=None, sent=()):
     where = columns(sheet, REGISTER)
     rows = []
     arrived = []
+    closed = []
     groups = defaultdict(list)
     seen = set()
     for n in range(2, sheet.max_row + 1):
@@ -246,6 +247,10 @@ def process(raw, received=(), export=False, options=None, notes=None, sent=()):
             )
             sheet.cell(n, where["Notes"]).value = notes
         state_word = str(status or "").strip().lower()
+        if state_word in ("received", "cancelled", "canceled") or key in received:
+            closed.append(dict(key=key, item=item, name=name, project=project,
+                               status="Cancelled" if state_word.startswith("cancel") else "Received",
+                               date=str(day(got) or "") if state_word != "open" else str(today)))
         if state_word in ("received", "cancelled", "canceled"):
             continue
         if state_word != "open":
@@ -419,6 +424,7 @@ def process(raw, received=(), export=False, options=None, notes=None, sent=()):
         total=len(seen),
         rows=rows,
         received=arrived,
+        closed=closed,
         drafts=drafts,
     )
 

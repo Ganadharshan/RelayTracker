@@ -83,6 +83,7 @@ def ask_model(config, instructions, facts, schema):
     except HTTPError as error:
         raise ValueError(
             {
+                400: "Check the model name and choose a model supporting structured responses.",
                 401: "OpenAI rejected the key.",
                 403: "This key cannot use that model.",
                 404: "OpenAI does not have that model name.",
@@ -110,7 +111,9 @@ def preview(p, data):
     config = p["config"]
     task = p.get("task")
     if task == "test":
-        ask_model(config, "Set ready to true.", {}, fields(ready={"type": "boolean"}))
+        result = ask_model(config, "Set ready to true.", {}, fields(ready={"type": "boolean"}))
+        if result.get("ready") is not True:
+            raise ValueError("The model did not confirm the connection. Check the model name.")
         return {"ready": True}
     if task == "reply":
         return dict(updates=read_reply(p, data))
