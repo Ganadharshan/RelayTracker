@@ -184,15 +184,17 @@ def quick_edits(stage, many, we):
     i, me, im = ("We", "us", "We’re") if we else ("I", "me", "I’m")
     choices = {
         "Friendly": {
+            "Courteous": (f"{im} following up on the {items} below.", f"Could you share a progress update{each}? Thanks for your help."),
             "Shorter": (f"Checking on the {items} below.", f"Could you send {me} an update{each}?"),
             "Warmer": (
-                f"I hope you’re doing well. {im} checking in on the {items} below.",
+                f"{i} hope you’re doing well. {im} checking in on the {items} below.",
                 f"When you have a moment, could you send {me} an update{each}? Thank you for your help.",
             ),
             "More direct": (f"The {items} below {'are' if many else 'is'} overdue.", f"Please send {me} a status update{each}."),
         },
         "Firm": {
-            "Shorter": (f"We still need the {items} below.", f"When can we expect {it}?"),
+            "Courteous": (f"{im} following up on the outstanding {items} below.", f"Could you please confirm a delivery date{each}?"),
+            "Shorter": (f"{i} still need the {items} below.", f"When can {i.lower() if we else i} expect {it}?"),
             "Warmer": (
                 f"{i} appreciate your help on this project. We still need the {items} below.",
                 f"Could you give {me} a delivery date{each} so we can plan around it? Thank you.",
@@ -200,6 +202,7 @@ def quick_edits(stage, many, we):
             "More direct": (f"The {items} below {'are' if many else 'is'} overdue and we need {it}.", f"Please reply with a delivery date{each}."),
         },
         "Escalate": {
+            "Courteous": (f"{im} escalating the {items} below so we can address the delay.", f"Could you please confirm a delivery date{each} and flag any blockers?"),
             "Shorter": (f"{im} escalating because we still need the {items} below.", f"Please confirm a delivery date{each}."),
             "Warmer": (
                 f"{i}’d like your help. {im} escalating because we still need the {items} below.",

@@ -59,6 +59,12 @@ Open **Settings → Choose a model** or **Emails → Connect a model**. Relay co
 
 For a local installation, register a Microsoft Entra public desktop application for work or school accounts with the redirect address `http://localhost`. Set `RELAY_MICROSOFT_CLIENT_ID` to the approved application identifier before launch. Do not enter a client secret. Install the dependencies listed in requirements.txt. Review Microsoft's [delegated permissions](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/chat/copilotconversation-chat) with your administrator. The service requires broad read permissions including mail, chats, files and meeting transcripts. If these permissions are inappropriate, keep the built-in writer. Microsoft sessions stay in server memory and expire within one hour. Disconnect to end the Relay session.
 
+### Compare wording
+
+In **Emails**, choose an editable draft. The **Tone** slider switches immediately between Warm, Courteous, Original, Concise and Direct. These are local wording presets. The centre restores the opening and request you started with, including manual or chat edits. The presets do not change the reminder stage, recipient, subject, item lines or personal note.
+
+**Compare tones** shows two versions of the same email. Choose the wording on either side, or close the preview to leave the draft untouched. Save or approve separately. **Compare recipients** still shows two different emails for the demonstration.
+
 ### Edit one email
 
 In **Email editor**, type a request like “Keep the opening, but make the request more direct.” Press Enter to send or Shift + Enter for a new line. Refine the preview with follow-up messages, then select **Apply changes**. Review the draft and choose **Save edits** or **Approve**. To start fresh, use **Clear chat**. Each draft has its own conversation. The batch writer remains available for eligible drafts.
