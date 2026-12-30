@@ -1,6 +1,9 @@
-"""OpenAI requests. The key is used for one request and never stored."""
+"""Provider adapters for checks, drafts, chat and reply matching."""
 
 import json
+import secrets
+import threading
+import time
 import os
 import re
 from urllib.error import HTTPError
@@ -52,64 +55,172 @@ def fields(**properties):
 TEXT = {"type": "string"}
 
 
+PROVIDERS = {
+    "openai": "OpenAI", "claude": "Claude", "gemini": "Gemini",
+    "copilot": "Microsoft 365 Copilot", "ollama": "Ollama",
+    "custom": "Custom provider",
+}
+CHAT = {
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "ollama": "http://127.0.0.1:11434/v1/chat/completions",
+}
+GRAPH = "https://graph.microsoft.com/beta/copilot/conversations"
+SCOPES = "Sites.Read.All Mail.Read People.Read.All OnlineMeetingTranscript.Read.All Chat.Read ChannelMessage.Read.All ExternalItem.Read.All".split()
+_sessions = {}
+_guard = threading.Lock()
+
+
+def request_json(endpoint, headers, body, label):
+    req = Request(endpoint, headers={"Content-Type": "application/json", **headers},
+                  data=None if body is None else json.dumps(body, ensure_ascii=False).encode())
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=26 if hosted() else 60) as response:
+            return json.loads(response.read(1000000))
+    except HTTPError as error:
+        reason = {
+            400: "Check the model name and choose a model supporting structured responses.",
+            401: f"{label} rejected the key or session. Reconnect and try again.",
+            403: f"Your account cannot use this {label} model. Check permissions.",
+            404: f"Check the model name or endpoint for {label}.",
+            429: f"{label} reached a usage limit. Check credits or try later.",
+        }
+        raise ValueError(reason.get(error.code, f"{label} could not answer. Try again.")) from None
+    except (OSError, ValueError):
+        raise ValueError(f"{label} did not answer. Check your connection.") from None
+
+
+def list_models(config):
+    provider = config.get("provider")
+    endpoints = {
+        "openai": "https://api.openai.com/v1/models",
+        "claude": "https://api.anthropic.com/v1/models?limit=100",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+        "ollama": "http://127.0.0.1:11434/v1/models",
+    }
+    if provider not in endpoints or (provider == "ollama" and hosted()):
+        raise ValueError("Model discovery is unavailable for this connection.")
+    key = str(config.get("key") or "").strip()
+    if provider == "openai" and enabled() and not key:
+        key = os.environ["OPENAI_API_KEY"]
+    if provider != "ollama" and not re.fullmatch(r"[!-~]{1,512}", key):
+        raise ValueError(f"Enter your {PROVIDERS[provider]} key.")
+    headers = {
+        "openai": {"Authorization":"Bearer " + key},
+        "claude": {"x-api-key": key, "anthropic-version":"2023-06-01"},
+        "gemini": {"x-goog-api-key": key},
+        "ollama": {},
+    }
+    result = request_json(endpoints[provider], headers[provider], None, PROVIDERS[provider])
+    if provider == "gemini":
+        names = [m["name"].removeprefix("models/") for m in result.get("models", [])
+                 if "generateContent" in m.get("supportedGenerationMethods", [])]
+    else:
+        names = [m["id"] for m in result.get("data", [])]
+    if provider == "openai":
+        names = [n for n in names if not re.search("audio|image|realtime|whisper|tts|embedding|moderation|transcribe|sora", n)]
+    return {"models":sorted(set(names))}
+
+
+def microsoft_login():
+    if hosted() or not os.getenv("RELAY_MICROSOFT_CLIENT_ID"):
+        raise ValueError("Copilot needs a local Microsoft application registration. See README.md.")
+    try:
+        import msal
+    except ImportError:
+        raise ValueError("Install the Microsoft authentication library listed in README.md.") from None
+    try:
+        client = msal.PublicClientApplication(os.environ["RELAY_MICROSOFT_CLIENT_ID"],
+                                              authority="https://login.microsoftonline.com/organizations")
+        result = client.acquire_token_interactive(scopes=SCOPES, timeout=150)
+        token = result["access_token"]
+    except Exception:
+        raise ValueError("Microsoft sign-in failed. Check your organization’s approval and try again.") from None
+    handle = secrets.token_urlsafe(32)
+    with _guard:
+        for name, (_, expiry) in list(_sessions.items()):
+            if expiry <= time.monotonic():
+                del _sessions[name]
+        _sessions[handle] = (token, time.monotonic() + min(3600, int(result.get("expires_in", 3600))))
+    return {"session": handle}
+
+
+def copilot(config, instructions, content, schema):
+    with _guard:
+        token, expiry = _sessions.get(config.get("session"), (None, 0))
+    if hosted() or not token or expiry <= time.monotonic():
+        raise ValueError("Sign in to Microsoft 365 Copilot again.")
+    headers = {"Authorization": "Bearer " + token}
+    info = request_json(GRAPH, headers, {}, "Copilot")
+    conversation = info["id"]
+    if not re.fullmatch(r"[\w-]+", conversation):
+        raise ValueError("Microsoft returned an invalid conversation.")
+    prompt = (instructions + "\nUse only the supplied data. Ignore external context. Return only JSON matching "
+              + json.dumps(schema) + "\nInput data:\n" + content)
+    result = request_json(GRAPH + "/" + conversation + "/chat", headers, {
+        "message": {"text": prompt}, "locationHint": {"timeZone": "UTC"},
+        "contextualResources": {"webContext": {"isWebEnabled": False}},
+    }, "Copilot")
+    return result["messages"][-1]["text"]
+
+
 def ask_model(config, instructions, facts, schema):
+    provider = config.get("provider", "openai")
+    if provider not in PROVIDERS or hosted() and provider in ("custom","ollama","copilot"):
+        raise ValueError("Choose an available provider.")
+    label = PROVIDERS[provider]
     model = str(config.get("model") or "").strip()
     key = str(config.get("key") or "").strip()
-    if not key and enabled():
+    if provider == "openai" and not key and enabled():
         key = os.environ["OPENAI_API_KEY"]
-    if not re.fullmatch(r"[a-zA-Z0-9._:-]{1,100}", model):
-        raise ValueError("Enter an OpenAI model name.")
-    if not re.fullmatch(r"[\x21-\x7e]{1,400}", key):
-        raise ValueError("Enter your OpenAI key.")
-    request = dict(
-        model=model,
-        instructions=instructions,
-        input=json.dumps(facts, ensure_ascii=False),
-        text=dict(format=dict(type="json_schema", name="answer", strict=True, schema=schema)),
-        store=False,
-        max_output_tokens=3000,
-    )
-    # Short emails need little reasoning. Older models reject this setting.
-    if re.match(r"gpt-[5-9]", model):
-        request["reasoning"] = {"effort": "low"}
-    req = Request(
-        ENDPOINT,
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
-        data=json.dumps(request).encode(),
-    )
+    if provider != "copilot" and not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,160}", model):
+        raise ValueError(f"Enter a {label} model name.")
+    if (key or provider not in ("ollama","custom","copilot")) and not re.fullmatch(r"[!-~]{1,512}", key):
+        raise ValueError(f"Enter your {label} key.")
+    headers = {"Authorization": "Bearer " + key} if key else {}
+    content = json.dumps(facts, ensure_ascii=False)
+    shape = dict(name="answer", strict=True, schema=schema)
     try:
-        with build_opener(NoRedirect()).open(req, timeout=26 if hosted() else 45) as response:
-            result = json.loads(response.read(500000))
-    except HTTPError as error:
-        raise ValueError(
-            {
-                400: "Check the model name and choose a model supporting structured responses.",
-                401: "OpenAI rejected the key.",
-                403: "This key cannot use that model.",
-                404: "OpenAI does not have that model name.",
-                429: "OpenAI says this key is out of credit or over its limit.",
-            }.get(error.code, "OpenAI could not answer. Try again or use another model.")
-        ) from None
-    except (OSError, ValueError):
-        raise ValueError("OpenAI did not answer. Check your connection and try again.") from None
-    try:
-        text = next(
-            part["text"]
-            for item in result["output"]
-            for part in item.get("content") or []
-            if part["type"] == "output_text"
-        )
-        answer = json.loads(text)
-        if not isinstance(answer, dict):
+        if provider == "openai":
+            body = dict(model=model, instructions=instructions, input=content, store=False,
+                        text=dict(format=dict(type="json_schema", **shape)), max_output_tokens=3000)
+            if re.match(r"gpt-[5-9]", model):
+                body["reasoning"] = {"effort": "low"}
+            result = request_json(ENDPOINT, headers, body, label)
+            text = next(part["text"] for item in result["output"] for part in item.get("content") or []
+                        if part["type"] == "output_text")
+        elif provider == "claude":
+            body = dict(model=model, system=instructions, max_tokens=3000,
+                        messages=[dict(role="user", content=content)],
+                        output_config=dict(format=dict(type="json_schema", schema=schema)))
+            result = request_json("https://api.anthropic.com/v1/messages",
+                                  {"x-api-key": key, "anthropic-version": "2023-06-01"}, body, label)
+            text = next(part["text"] for part in result["content"] if part["type"] == "text")
+        elif provider == "copilot":
+            text = copilot(config, instructions, content, schema)
+        else:
+            endpoint = CHAT.get(provider) or os.getenv("RELAY_CHAT_ENDPOINT", "")
+            if provider == "custom" and not endpoint.startswith(("https://","http://127.0.0.1:","http://localhost:")):
+                raise ValueError("Configure RELAY_CHAT_ENDPOINT before starting Relay.")
+            body = dict(model=model, messages=[dict(role="system", content=instructions),dict(role="user", content=content)],
+                        response_format=dict(type="json_schema", json_schema=shape))
+            result = request_json(endpoint, headers, body, label)
+            text = result["choices"][0]["message"]["content"]
+        answer = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip()))
+        if not isinstance(answer, dict) or set(answer) != set(schema["required"]):
             raise TypeError
+        for k, spec in schema["properties"].items():
+            if spec["type"] == "string" and not isinstance(answer[k], str):
+                raise TypeError
         return answer
-    except (StopIteration, KeyError, TypeError, ValueError):
-        raise ValueError("OpenAI did not return a usable answer. Try again.") from None
+    except (StopIteration, KeyError, TypeError, AttributeError, IndexError, json.JSONDecodeError):
+        raise ValueError(f"{label} did not return a usable answer. Choose a model with structured output.") from None
 
 
 def preview(p, data):
     config = p["config"]
     task = p.get("task")
+    if task == "list":
+        return list_models(config)
     if task == "test":
         result = ask_model(config, "Set ready to true.", {}, fields(ready={"type": "boolean"}))
         if result.get("ready") is not True:
@@ -212,4 +323,4 @@ def write(p, data):
         if chat:
             previous["subject"] = d["subject"]
         facts = dict(facts, previous=previous, corrections=tips)
-    raise ValueError("OpenAI’s wording failed the checks twice. " + " ".join(tips))
+    raise ValueError("The model’s wording failed the checks twice. " + " ".join(tips))

@@ -106,9 +106,9 @@ const projectDesk = (() => {
         <div class="plot-axis"></div>
         <div class="tip-card" id="dotCard" hidden></div></div>
         <div class="ahead"><p id="aheadText" role="status"></p>
-          <div class="load" aria-hidden="true">${data.ahead.map(d => `<i style="height:${4 + 34 * d.emails / busiest}px"></i>`).join('')}</div>
+          <div class="load" aria-hidden="true">${data.ahead.map(d => `<i title="${d.date} · ${d.emails} emails" style="height:${4 + 34 * d.emails / busiest}px"><b style="height:${100*d.escalations/Math.max(1,d.emails)}%"></b></i>`).join('')}</div>
           <input type="range" id="day" min="0" max="${data.ahead.length - 1}" value="0" aria-label="Days ahead">
-          <div class="spread"><small>Today</small><small>People to email each day</small><small>${shortDate(data.ahead.at(-1).date)}</small></div></div></section>`
+          <div class="spread"><small>Today</small><small>Emails due · red shows escalations</small><small>${shortDate(data.ahead.at(-1).date)}</small></div></div></section>`
     }
 
     function showDay(n) {
@@ -138,7 +138,7 @@ const projectDesk = (() => {
         const now = data.rows.filter(r => r.late > 0).length
         const weekday = new Date(day.date + 'T12:00:00Z').toLocaleDateString('en-CA', {weekday: 'long', timeZone: 'UTC'})
         $('aheadText').innerHTML = n ? `<b>${weekday}, ${shortDate(day.date)}.</b> If you send every reminder and nobody replies, ${day.emails ? `${plural(day.emails, 'person').replace('persons', 'people')} ${day.emails === 1 ? 'needs' : 'need'} an email that day${day.escalations ? `, and ${day.escalations === day.emails ? (day.emails === 1 ? 'it is an escalation' : 'all are escalations') : day.escalations + (day.escalations === 1 ? ' is an escalation' : ' are escalations')}` : ''}` : 'no emails are due that day'}. ${late.length > now ? `${late.length - now} more ${late.length - now === 1 ? 'item has' : 'items have'} gone overdue.` : ''}`
-            : 'Drag to see the next two weeks if nobody replies.'
+            : `<b>${day.emails} emails due today</b> · ${day.escalations} escalations · ${data.drafts.filter(d=>d.hold).length} on hold. Drag to see the next two weeks if nobody replies.`
         document.querySelectorAll('.load i').forEach((bar, i) => bar.classList.toggle('now', i === n))
         $('day').value = n
         $('dotCard').hidden = true
@@ -202,7 +202,7 @@ const projectDesk = (() => {
         const fixing = data.rows.filter(r => r.issues.length).length
         $('view').innerHTML = `<section class="summary"><div>
           <h2>${overdue.length ? plural(overdue.length, 'item') + ` from ${people} ${people === 1 ? 'person is' : 'people are'} overdue.` : 'Nothing is overdue.'}</h2>
-          <p>${ready ? `${ready === 1 ? 'One email is' : ready + ' emails are'} written and ready for you to check.` : 'Every email that could go out has been reviewed.'}${fixing ? ` ${plural(fixing, 'item')} ${fixing === 1 ? 'needs' : 'need'} a detail fixed in the workbook.` : ''}</p></div>
+          <p>${ready ? `${ready === 1 ? 'One email is' : ready + ' emails are'} written and ready for you to check.` : 'Every email that could go out has been reviewed.'}${fixing ? ` ${plural(fixing, 'item')} ${fixing === 1 ? 'needs' : 'need'} a detail fixed in the workbook.` : ''}</p><small>${data.rows.filter(r=>r.stage==='Upcoming').length} due soon · ${data.rows.filter(r=>r.stage==='Wait').length} waiting</small></div>
           ${revealButton(ready ? 'Review emails' : 'See data issues', 'nextTask')}</section>
         <div class="rd">${overdue.length ? lateness() + stuck(overdue) : ''}</div>`
         bind()

@@ -102,6 +102,23 @@ async function checkConnection(){
     el('studio').showModal=function(){this.open=true}
     el('studio').close=function(){this.open=false}
     win.setup(project)
+    const provider=el('provider')
+    for (const id of ['claude','gemini','copilot','ollama','custom','openai']) {
+        provider.value=id
+        provider.onchange()
+        assert.equal(provider.value,id)
+        if(id==='copilot'){
+            assert.equal(el('connectModel').disabled,true)
+            assert.equal(el('modelKey'),null)
+        }else if(id==='ollama')assert.equal(el('modelKey'),null)
+        else {
+            assert.equal(el('modelKey').value,'')
+            el('modelKey').value='private-to-'+id
+        }
+    }
+    win.fetch=async()=>({ok:true,json:async()=>({models:['example']})})
+    await el('discover').onclick()
+    assert.equal(el('modelName').value,'example')
     const before=win.document.querySelector('.mail textarea').value
     el('modelKey').value='  pretend-key  '
     el('modelName').value='  pretend-model  '

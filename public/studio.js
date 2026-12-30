@@ -1,53 +1,122 @@
-// The key lives only in this tab, never in browser storage or saved progress.
+// Connections are tab-local. Provider credentials are never part of saved progress.
 let connection = null
 const writerDialog = $('studio')
+const providers = {
+    openai: ['OpenAI','https://platform.openai.com/api-keys'],
+    claude: ['Claude','https://platform.claude.com/settings/keys'],
+    gemini: ['Gemini','https://aistudio.google.com/apikey'],
+    copilot: ['Microsoft 365 Copilot'],
+    ollama: ['Ollama'],
+    custom: ['Custom provider']
+}
+writerDialog.addEventListener('close', () => {
+    if (!writerDialog.open) writerDialog.replaceChildren()
+})
 
-writerDialog.addEventListener('close', () => writerDialog.replaceChildren())
+function releaseSession(config) {
+    if(config?.session) call('model',{task:'disconnect',session:config.session}).catch(()=>{})
+}
 
 function disconnectWriter() {
+    releaseSession(connection)
     connection = null
     conversations.clear()
     writerDialog.close()
     render()
-    notify('OpenAI disconnected. Your drafts are unchanged.')
+    notify('Disconnected. Your drafts are unchanged.')
 }
 
 function connectWriter(n) {
-    writerDialog.innerHTML = `<div class="spread"><h2>Connect OpenAI</h2><button id="closeModel" aria-label="Close">×</button></div>
- <form id="modelForm" autocomplete="off"><fieldset id="modelFields">
- <label>OpenAI key<input type="password" id="modelKey" autocomplete="off" ${data.cloud?'placeholder="Leave blank to use OPENAI_API_KEY"':'required'}></label>
- <label>Model<input required maxlength="100" id="modelName" placeholder="Paste a model name from your account" value="${esc(connection?.model||'')}"></label>
- <small>${hosted?'Your key passes through this site to OpenAI and is not stored. ':''}OpenAI charges your account for use.</small>
- <button class="primary">Test and connect</button> ${connection?'<button type="button" onclick="disconnectWriter()">Disconnect</button>':''}
- </fieldset></form><div role="status" id="modelStatus"></div>`
+    writerDialog.innerHTML = `<div class="spread"><h2>Choose a model</h2><button id="closeModel" aria-label="Close">×</button></div>
+    <form id="modelForm" autocomplete="off"><fieldset id="modelFields">
+    <label>Provider<select id="provider">${Object.entries(providers).filter(([id])=>!hosted||!['copilot','ollama','custom'].includes(id)).map(([id,[label]])=>`<option value="${id}" ${connection?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label>
+    <div id="credentials"></div>
+    <div class="line"><button class="primary" id="connectModel">Test and connect</button>
+    ${connection?'<button type="button" id="disconnect">Disconnect</button>':''}</div>
+    </fieldset></form><div role="status" id="modelStatus"></div>`
     if (!writerDialog.open) writerDialog.showModal()
     $('closeModel').onclick = () => writerDialog.close()
-    const form = $('modelForm')
-    form.onsubmit = async e => {
+    if ($('disconnect')) $('disconnect').onclick = disconnectWriter
+    const form = $('modelForm'), fields = $('modelFields'), choice = $('provider'), status = $('modelStatus')
+    const active = () => form.isConnected && writerDialog.open
+    function config() {
+        return {provider:choice.value, label:providers[choice.value][0],
+            model:$('modelName')?.value.trim() || '', key:$('modelKey')?.value.trim() || ''}
+    }
+    function showFields() {
+        const id=choice.value, [label,url]=providers[id]
+        const local=id==='ollama', custom=id==='custom', microsoft=id==='copilot'
+        const env=id==='openai' && data.cloud
+        const details=$('credentials'), submit=$('connectModel')
+        status.textContent=''
+        submit.disabled=custom&&!data.customEndpoint || microsoft&&!data.microsoft
+        submit.textContent=microsoft?'Sign in with Microsoft':'Test and connect'
+        if(microsoft) {
+            details.innerHTML=`<p>Use a licensed Microsoft 365 Copilot work or school account.</p>
+            <small>Microsoft requires delegated access to email, files, people, chats and meeting transcripts. Copilot can use work context. Only continue with organization approval.</small>
+            ${data.microsoft?'':'<p class="warn">Ask your administrator to configure the Microsoft application identifier. Setup is in README.md.</p>'}`
+            return
+        }
+        details.innerHTML=`${local?'<p>Run Ollama on this computer on port 11434. No key needed.</p>':
+            `${custom?`<p>${data.customEndpoint?'Requests go to '+esc(data.customEndpoint):'Set RELAY_CHAT_ENDPOINT before launching Relay. See README.md.'}</p>`:
+            `<a href="${url}" target="_blank" rel="noopener noreferrer">Get a ${label} developer key ↗</a>`}
+            <label>${label} key<input type="password" id="modelKey" autocomplete="off" ${custom?'placeholder="Optional"':env?'placeholder="Leave blank to use the configured key"':'required'}></label>`}
+            ${custom?'':'<button type="button" id="discover" class="link">Find available models</button>'}
+            <label>Model<input required maxlength="160" list="modelChoices" id="modelName" placeholder="Choose or paste a model name" value="${esc(connection?.provider===id?connection.model:'')}"></label>
+            <datalist id="modelChoices"></datalist>
+            <small>${local?'Use a model with structured output.':(hosted?'Your key passes through this server. ':'')+'The connection test uses a short sample. Provider charges may apply. Keys stay out of saved progress.'}</small>`
+        if(!custom) $('discover').onclick=async()=>{
+            fields.disabled=true
+            status.className='muted'
+            status.textContent='Looking up models…'
+            try{
+                const result=await call('model',{task:'list',config:config()})
+                if(!active())return
+                const list=$('modelChoices')
+                list.innerHTML=result.models.map(m=>`<option value="${esc(m)}"></option>`).join('')
+                if(result.models.length===1)$('modelName').value=result.models[0]
+                status.textContent=result.models.length?'Choose a model in the Model field. Only structured text models work.':'No models found. Enter the model name manually.'
+                fields.disabled=false
+                $('modelName').focus()
+                try{$('modelName').showPicker?.()}catch{}
+            }catch(error){status.className='warn';status.textContent=error.message}
+            finally{fields.disabled=false}
+        }
+    }
+    choice.onchange=showFields
+    showFields()
+    form.onsubmit=async e=>{
         e.preventDefault()
-        const config = {model: $('modelName').value.trim(), key: $('modelKey').value.trim()}
-        const status = $('modelStatus'), fields = $('modelFields')
-        fields.disabled = true
-        status.className = 'muted'
-        status.textContent = 'Checking…'
-        try {
-            await call('model', {config, task: 'test'})
-            if (!form.isConnected || !writerDialog.open) return
-            connection = config
+        const next=config()
+        fields.disabled=true
+        status.className='muted'
+        status.textContent='Testing connection…'
+        try{
+            if(next.provider==='copilot'){
+                status.textContent='Finish signing in with Microsoft in your browser.'
+                next.model='Copilot'
+                next.session=(await call('model',{task:'login'})).session
+                if(!active())return releaseSession(next)
+                status.textContent='Checking Copilot…'
+            }
+            await call('model',{config:next,task:'test'})
+            if(!active())return releaseSession(next)
+            releaseSession(connection)
+            if(connection)conversations.clear()
+            connection=next
             writerDialog.close()
             render()
             $('editor'+n)?.querySelector('textarea')?.focus()
-            notify('Connected. Describe an edit and send it for review.')
-        } catch (error) {
-            status.className = 'warn'
-            status.textContent = error.message
-        } finally {
-            fields.disabled = false
-        }
+            notify('Connected to '+next.label+'.')
+        }catch(error){
+            releaseSession(next)
+            status.className='warn'
+            status.textContent=error.message
+        }finally{fields.disabled=false}
     }
 }
 
-const sends = 'OpenAI receives item details, blockers, reminder counts, notes and your directions. Check these for personal information first.'
+const sends = 'The connected model receives item details, blockers, reminder counts, notes and your directions. Check these for personal information first.'
 
 // Write every open draft in turn. A draft that cannot pass keeps its wording.
 async function writeAll() {
@@ -89,7 +158,7 @@ async function writeAll() {
                     if (stopped || !writerDialog.open) return
                     const save = saving.then(async () => {
                         if (stopped || !writerDialog.open) return
-                        data = await change({action: 'edit', name, lead: draft.lead, ask: draft.ask, source: 'OpenAI, ' + connection.model})
+                        data = await change({action: 'edit', name, lead: draft.lead, ask: draft.ask, source: connection.label + ', ' + connection.model})
                         return true
                     })
                     saving = save.catch(() => {})

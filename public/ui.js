@@ -128,12 +128,14 @@ async function act(payload, message, undo) {
     try {
         const affected = payload.key && data.drafts.find(d => d.keys.includes(payload.key))
         const before = data.rows.filter(r => r.late > 0).length
+        const old = data
         data = await change(payload)
+        const rebuilt = payload.action==='restart'||old.gap!==data.gap||old.threshold!==data.threshold
         // Keep words typed while the request was running.
         const typed = edits.get(payload.name)
         if (typed && (!('lead' in payload) || payload.action === 'reset' || ['lead', 'ask', 'subject', 'extra'].every(k => typed[k] === payload[k]))) edits.delete(payload.name)
-        if (['settings', 'defaults', 'restart'].includes(payload.action)) edits.clear()
-        if (['settings','defaults','restart'].includes(payload.action)) conversations.clear()
+        if (rebuilt) edits.clear()
+        if (rebuilt) conversations.clear()
         if (affected) conversations.delete(affected.name)
         if (payload.name && payload.action !== 'edit') conversations.delete(payload.name)
         if (affected) edits.delete(affected.name)
@@ -158,7 +160,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=9';
+        script.src = '/' + name + '.js?v=10';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -171,7 +173,7 @@ function lazy(name) {
 async function startWriter(n) {
     try {
         await lazy('studio')
-        if (tab === 'Drafts' && data.drafts[n]) connectWriter(n)
+        if (tab === 'Settings' || (tab === 'Drafts' && data.drafts[n])) connectWriter(n)
     } catch (e) {
         notify(e.message)
     }
@@ -235,7 +237,7 @@ function navigation() {
         const button = e.target.closest('[data-tab]')
         if (button) go(button.dataset.tab)
     }
-    $('heading').innerHTML = `<div class="spread"><h1 tabindex="-1" ${tab==='Overview'?'class="sr"':''}>${pageName(tab)}</h1>${meta('Today is ' + shortDate(data.today) + ', ' + data.today.slice(0, 4), data.rows.length + ' of ' + data.total + ' items open', data.custom && 'Your rules: ' + data.gap + ' days between reminders')}<button id="openReport">Person report</button></div>`
+    $('heading').innerHTML = `<div class="spread"><h1 tabindex="-1" ${tab==='Overview'?'class="sr"':''}>${pageName(tab)}</h1>${meta('Today is ' + shortDate(data.today) + ', ' + data.today.slice(0, 4), data.rows.length + ' of ' + data.total + ' items open', data.gap + ' days between reminders', 'Escalate after ' + data.threshold, 'Due soon · ' + data.window + ' days')}<button id="openReport">Person report</button></div>`
     $('openReport').onclick = () => reportFor()
 }
 
@@ -300,28 +302,76 @@ function receipt(key) {
     confirmDecision('Mark received?', 'Relay will rebuild the email to ' + draft.name + ', and your unsaved edits to it will be lost.', 'Mark received', commit)
 }
 
+function impact(view) {
+    return {
+        'Emails due':view.drafts.length,
+        'On hold':view.drafts.filter(d=>d.hold).length,
+        'Escalations':view.drafts.filter(d=>d.stage==='Escalate').length,
+        'Waiting items':view.rows.filter(r=>r.stage==='Wait').length,
+        'Due soon':view.rows.filter(r=>r.stage==='Upcoming').length
+    }
+}
+
 function settings() {
-    $('view').innerHTML = `<div class="grid"><div class="panel"><h2>Reminder rules</h2><form id="rules">${[['gap','Days between reminders'],['threshold','Reminders before escalation'],['window','Heads-up window in days']].map(([k,t])=>'<label>'+t+'<input id="'+k+'" type="number" min="'+(k==='window'?0:1)+'" max="365" required value="'+data[k]+'"></label>').join('')}
- <div class="line"><button class="primary">Apply rules</button><button type="button" onclick="changeRules(true)">Restore workbook rules</button></div></form><p class="muted">New rules rebuild every email and clear approvals.</p></div></div>`
-    $('rules').onsubmit = e => {
-        e.preventDefault();
-        changeRules(false)
+    const fields = [
+        ['gap','Days between reminders','A longer interval can move emails to Waiting.'],
+        ['threshold','Reminders before escalation','Changes the stage and who is copied.'],
+        ['window','Heads-up window in days','Only changes Due soon. It never sends an early reminder.']
+    ]
+    $('view').innerHTML = `<div class="grid"><section class="panel"><h2>Reminder rules</h2><form id="rules">
+    ${fields.map(([k,title,hint])=>`<label>${title}<input id="${k}" type="number" min="${k==='window'?0:1}" max="365" required value="${data[k]}"><small>${hint}</small></label>`).join('')}
+    <div class="line pad"><button class="primary" id="applyRules" disabled>Apply rules</button><button type="button" id="defaults" ${data.custom?'':'disabled'}>Restore workbook rules</button></div></form></section>
+    <section class="panel"><h2>Effect on reminders</h2><div id="impact" aria-live="polite"></div>
+    <small>Due dates come from Excel. Changing reminder rules leaves the overdue total unchanged.</small></section>
+    <section class="panel"><h2>Email writer</h2><p>${typeof connection!=='undefined' && connection ? esc(connection.label+' · '+connection.model) : 'Built-in writer · runs offline'}</p>
+    <button id="providerSettings">Choose a model</button></section></div>`
+    $('providerSettings').onclick=()=>startWriter()
+    const form=$('rules'), target=$('impact'), applyButton=$('applyRules')
+    let ticket=0, delay
+    const values=()=>Object.fromEntries(fields.map(([k])=>[k,$(k).valueAsNumber]))
+    const show=(view,changed)=>{
+        const before=impact(data),after=impact(view)
+        const high=Math.max(1,...data.ahead.concat(view.ahead).map(a=>a.emails))
+        target.innerHTML=`<p>${changed?'Current → Preview · not yet applied':'Current rules'}</p>${Object.entries(after).map(([k,v])=>
+            `<div class="spread rule-count"><span>${k}</span><b>${changed?before[k]+' → ':''}${v}</b></div>`).join('')}
+            <h3 class="pad">Emails due over two weeks</h3>
+            <div class="rule-chart">${view.ahead.map((a,i)=>`<span title="${a.date} · ${data.ahead[i].emails} → ${a.emails} emails"><i style="height:${100*data.ahead[i].emails/high}%"></i><i style="height:${100*a.emails/high}%"></i></span>`).join('')}</div>
+            <small>Today through ${shortDate(view.ahead.at(-1).date)} · Grey shows current rules. Blue shows ${changed?'the preview':'the same schedule'}.</small>
+            <p>${view.drafts.length-view.drafts.filter(d=>d.hold).length} eligible emails after holds. All require approval.</p>`
     }
-}
-
-function changeRules(reset) {
-    const payload = {
-        action: reset ? 'defaults' : 'settings',
-        gap: $('gap').value,
-        threshold: $('threshold').value,
-        window: $('window').value
+    show(data,false)
+    form.oninput=()=>{
+        const id=++ticket, options=values()
+        clearTimeout(delay)
+        applyButton.disabled=true
+        if(!form.checkValidity()){target.textContent='Enter whole numbers within the allowed range.';return}
+        if(fields.every(([k])=>options[k]===data[k]))return show(data,false)
+        target.textContent='Recalculating…'
+        delay=setTimeout(async()=>{
+            try{
+                const result=await call('previewRules',{...options})
+                if(id!==ticket||!form.isConnected)return
+                show(result,true)
+                applyButton.disabled=false
+            }catch(error){if(id===ticket)target.textContent=error.message}
+        },160)
     }
-    confirmDecision(reset ? 'Restore the workbook rules?' : 'Apply these rules?', 'Relay will rebuild every draft and clear current approvals.', reset ? 'Restore rules' : 'Apply rules', () => {
-        pair = []
-        act(payload, reset ? 'Workbook rules restored' : 'Rules updated')
-    })
+    function save(reset) {
+        const payload={...values(),action:reset?'defaults':'settings'}
+        const rebuild=reset||payload.gap!==data.gap||payload.threshold!==data.threshold
+        const commit=async()=>{
+            if(await act(payload,reset?'Workbook rules restored':'Rules updated')){
+                if(rebuild)pair=[]
+                if(tab==='Settings')go('Overview')
+            }
+        }
+        if(rebuild && (edits.size || data.drafts.some(d=>d.status!=='Draft'||d.source!=='Built-in writer')))
+            confirmDecision('Rebuild emails?', 'Changing the schedule clears existing approvals and draft edits.', 'Apply rules',commit)
+        else commit()
+    }
+    form.onsubmit=e=>{e.preventDefault();if(!applyButton.disabled)save(false)}
+    $('defaults').onclick=()=>save(true)
 }
-
 function review(name) {
     if (!compare) pair = [name]
     else pair = [name, ...pair.filter(n => n !== name)].slice(0, 2)
@@ -350,7 +400,7 @@ function mountEditor(n) {
     if (!host) return
     const d = data.drafts[n]
     const model = typeof connection !== 'undefined' && connection
-    const identity = JSON.stringify([d.keys,d.lines,d.stage,model?.model])
+    const identity = JSON.stringify([d.keys,d.lines,d.stage,model?.model,model?.provider])
     let thread = conversations.get(d.name)
     if (!thread || thread.identity !== identity) {
         thread = {identity, turns:[], text:thread?.identity && !JSON.parse(thread.identity)[3] ? thread.text : ''}
@@ -358,12 +408,12 @@ function mountEditor(n) {
     }
     host.innerHTML = `<div class="spread"><h3>Email editor</h3>
         <button class="link" type="button" data-clear-chat>Clear chat</button></div>
-        <small>${model?esc(model.model):'Connect OpenAI to edit by chat'} · Changes stay in preview until you apply them.</small>
+        <small>${model?esc(model.model):'Choose a model to edit by chat'} · Changes stay in preview until you apply them.</small>
         <div role="log" aria-label="Edits for ${esc(d.name)}" class="thread" aria-live="polite"></div>
         <div class="line prompts"><button>Make it warmer</button><button>Shorten the subject</button><button>Be more direct</button></div>
         <form class="composer"><textarea aria-label="Describe edits for ${esc(d.name)}" rows="2" maxlength="500" placeholder="How should I change this email?"></textarea>
-        <button class="primary" aria-label="${model?'Send edit request':'Connect OpenAI'}">${model?'↑':'Connect'}</button></form>
-        <small>OpenAI receives the subject, opening, request, item details, workbook notes and recent instructions. Recipients, item lines and your added note stay fixed.</small>`
+        <button class="primary" aria-label="${model?'Send edit request':'Connect a model'}">${model?'↑':'Connect'}</button></form>
+        <small>Your selected model receives the subject, opening, request, item details, workbook notes and recent instructions. Recipients, item lines and your added note stay fixed.</small>`
     const find = selector => host.querySelector(selector)
     const log = find('.thread'), form = find('form'), box = find('textarea')
     const read = () => ({subject:$('subject'+n).value,lead:$('lead'+n).value,ask:$('ask'+n).value})
@@ -394,7 +444,7 @@ function mountEditor(n) {
             }
             for (const key of ['subject','lead','ask']) $(key+n).value = latest[key]
             $('lead'+n).dataset.original = JSON.stringify([latest.lead,latest.ask])
-            $('lead'+n).dataset.writer = 'OpenAI, '+model.model
+            $('lead'+n).dataset.writer = model.label+', '+model.model
             latest.applied = true
             thread.error = ''
             dirty(n)
@@ -490,7 +540,7 @@ function cards() {
     const connected = typeof connection !== 'undefined' && connection
     const state = d => d.hold ? 'On hold' : d.status === 'Draft' ? '' : d.status
     const shown = pair.slice(0, compare ? 2 : 1)
-    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?'OpenAI settings':'Connect OpenAI'}</button>${connected?'<button class="rewrite" onclick="writeAll()">Write all with OpenAI</button>':''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
+    $('view').innerHTML = `<div class="spread toolbar"><div class="progress"><b>${reviewed + sent} of ${open.length + sent} reviewed</b><span class="track"><i style="width:${100 * (reviewed + sent) / Math.max(1, open.length + sent)}%"></i></span>${sent ? `<small>${sent} sent</small>` : ''}${held ? `<small>${held} on hold until the workbook is fixed</small>` : ''}</div><div class="line"><button id="connectionLabel" onclick="startWriter(${names.indexOf(pair[0])})">${connected?esc(connection.label)+' settings':'Connect a model'}</button>${connected?`<button class="rewrite" onclick="writeAll()">Write all with ${esc(connection.label)}</button>`:''}<button aria-pressed="${compare}" onclick="compare=!compare;cards()">${compare?'One at a time':'Compare two'}</button></div></div>
     <div class="${compare?'grid compare':'desk'}">${compare?'':`<div class="queue" role="group" aria-label="Choose a draft">${stageOrder.map(s=>{
         const list=ds.filter(d=>d.stage===s)
         return list.length?`<h3><i class="dot ${s}"></i>${s}</h3>`+list.map(d=>`<button data-person="${names.indexOf(d.name)}" ${d.name===pair[0]?'aria-current="true"':''}>${esc(d.name)}<small>${d.status==='Approved'?'✓ Approved':state(d)||d.keys.length+(d.keys.length===1?' item':' items')}</small></button>`).join(''):''
@@ -639,7 +689,7 @@ function replies() {
     const names = [...new Set(data.rows.map(i => i.name))].sort()
     $('view').innerHTML = `<div class="grid"><section class="panel"><h2>Paste a reply</h2>
  <label>From<select id="person">${names.map(n=>`<option ${n===draftReply.name?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label>Reply<textarea id="reply" rows="8" maxlength="6000" placeholder="The grading plan will be ready Thursday.">${esc(draftReply.text)}</textarea></label>
- <div class="line"><button class="primary" onclick="analyzeReply(false)">Suggest updates</button>${typeof connection!=='undefined'&&connection?'<button onclick="analyzeReply(true)">Suggest with OpenAI</button>':''}</div></section>
+ <div class="line"><button class="primary" onclick="analyzeReply(false)">Suggest updates</button>${typeof connection!=='undefined'&&connection?'<button onclick="analyzeReply(true)">Suggest with connected model</button>':''}</div></section>
  <section class="panel"><h2>Suggested notes</h2><div id="suggestions"></div></section></div>`
     $('reply').oninput = $('person').onchange = () => {
         draftReply = {name: $('person').value, text: $('reply').value}

@@ -338,3 +338,19 @@ body:not(.workspace),body:not(.workspace) header{background:var(--card)}
 .thinking{animation:thinking 1s ease-in-out infinite alternate}
 @keyframes thinking{to{opacity:.6}}
 @media(max-width:640px){.chat-editor .prompts button,.chat-editor button{min-height:44px}.composer button{min-width:44px}}
+
+.rule-count{padding:9px 0;border-bottom:1px solid var(--line)}
+.rule-count b{font-weight:600}
+.rule-chart{height:86px;display:flex;gap:4px;align-items:stretch;margin:12px 0 6px;border-bottom:1px solid var(--line)}
+.rule-chart span{flex:1;display:flex;gap:1px;align-items:end}
+.rule-chart i{flex:1;background:var(--quiet);border-radius:3px 3px 0 0}
+.rule-chart i+i{background:var(--accent)}
+#rules label small{font-weight:400;margin:0 0 14px}
+#rules input{margin-bottom:5px}
+.load i{display:flex;align-items:end;overflow:hidden}
+.load i b{display:block;width:100%;background:var(--escalate)}
+#modelForm a{color:var(--accent);font-size:14px}
+#modelForm select,#modelForm input{width:100%;margin-top:6px}
+#modelForm label{display:block;margin:12px 0}
+#modelForm fieldset:disabled{opacity:.75}
+#modelStatus{overflow-wrap:anywhere}

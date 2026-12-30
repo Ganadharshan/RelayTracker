@@ -1,6 +1,8 @@
 """Workbook rules, drafts and the manager's decisions. Nothing here is stored."""
 
 import json
+import os
+from urllib.parse import urlsplit
 import re
 from collections import defaultdict
 from copy import deepcopy
@@ -556,6 +558,8 @@ def present(data, state):
         version=state["version"],
         history=state["history"],
         cloud=ai.enabled(),
+        microsoft=bool(os.getenv("RELAY_MICROSOFT_CLIENT_ID")) and not ai.hosted(),
+        customEndpoint=urlsplit(os.getenv("RELAY_CHAT_ENDPOINT","")).hostname if not ai.hosted() else "",
         custom=bool(state["options"]),
     )
 
@@ -575,19 +579,22 @@ def apply(raw, state, p):
             ),
         )
 
+    if action in ("settings", "defaults"):
+        prior = data["gap"], data["threshold"]
     if action == "settings":
         values = [int(p[k]) for k in ("gap", "threshold", "window")]
         if any(x > 365 or x < least for x, least in zip(values, (1, 1, 0))):
             raise ValueError("Use whole numbers up to 365. Only the heads-up window can be 0.")
         state["options"] = dict(zip(NAMES, values))
-        state["reviews"].clear()
-        log(
-            f"Rules changed: {values[0]} days between reminders, escalate after {values[1]}, heads-up window {values[2]} days. Drafts rebuilt."
-        )
     elif action == "defaults":
         state["options"] = {}
-        state["reviews"].clear()
-        log("Workbook rules restored. Drafts rebuilt.")
+    if action in ("settings", "defaults"):
+        updated = current(raw, state)
+        rebuilt = prior != (updated["gap"], updated["threshold"])
+        if rebuilt:
+            state["reviews"].clear()
+        log(f"Rules updated · {updated['gap']} days between reminders, escalate after {updated['threshold']}, "
+            f"heads-up window {updated['window']} days." + (" Drafts rebuilt." if rebuilt else " Drafts kept."))
     elif action == "receive":
         r = next((i for i in data["rows"] if i["key"] == p["key"]), None)
         if not r:
@@ -713,9 +720,18 @@ def handle(p):
         return process(
             raw, state["received"], True, state["options"], state["notes"], sent_keys(state)
         )
+    if op == "previewRules":
+        apply(raw, state, dict(p, action="settings"))
+        return present(current(raw, state), state)
     if op == "model":
         from . import models
 
+        if p.get("task") == "login":
+            return models.microsoft_login()
+        if p.get("task") == "disconnect":
+            with models._guard:
+                models._sessions.pop(p.get("session"), None)
+            return {"ok": True}
         return models.preview(p, current(raw, state))
     if op == "action":
         response = apply(raw, state, p)

@@ -18,9 +18,9 @@ if errorlevel 1 goto problem
 "%PY%" -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
 if errorlevel 1 goto oldpython
 :packages
-"%PY%" -c "import openpyxl, numpy" >nul 2>&1
+"%PY%" -c "import openpyxl, numpy, msal" >nul 2>&1
 if errorlevel 1 (
-    echo Installing two packages. This happens once.
+    echo Installing required packages. This happens once.
     "%PY%" -m pip install -r requirements.txt
     if errorlevel 1 goto problem
 )
