@@ -184,6 +184,7 @@ def quick_edits(stage, many, we):
     i, me, im = ("We", "us", "We’re") if we else ("I", "me", "I’m")
     choices = {
         "Friendly": {
+            "Neutral": (f"{im} checking on the {items} listed below.", f"Please share a status update{each}."),
             "Courteous": (f"{im} following up on the {items} below.", f"Could you share a progress update{each}? Thanks for your help."),
             "Shorter": (f"Checking on the {items} below.", f"Could you send {me} an update{each}?"),
             "Warmer": (
@@ -193,6 +194,7 @@ def quick_edits(stage, many, we):
             "More direct": (f"The {items} below {'are' if many else 'is'} overdue.", f"Please send {me} a status update{each}."),
         },
         "Firm": {
+            "Neutral": (f"{i} need an update on the {items} listed below.", f"Please confirm a delivery date{each}."),
             "Courteous": (f"{im} following up on the outstanding {items} below.", f"Could you please confirm a delivery date{each}?"),
             "Shorter": (f"{i} still need the {items} below.", f"When can {i.lower() if we else i} expect {it}?"),
             "Warmer": (
@@ -202,6 +204,7 @@ def quick_edits(stage, many, we):
             "More direct": (f"The {items} below {'are' if many else 'is'} overdue and we need {it}.", f"Please reply with a delivery date{each}."),
         },
         "Escalate": {
+            "Neutral": (f"{im} escalating the outstanding {items} listed below.", f"Please confirm a delivery date{each} and note any blockers."),
             "Courteous": (f"{im} escalating the {items} below so we can address the delay.", f"Could you please confirm a delivery date{each} and flag any blockers?"),
             "Shorter": (f"{im} escalating because we still need the {items} below.", f"Please confirm a delivery date{each}."),
             "Warmer": (

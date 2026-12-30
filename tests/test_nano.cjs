@@ -52,6 +52,7 @@ async function test(){
         await pause()
         assert(q('#connectModel').disabled)
         modal.close()
+        const requests=[]
         let created=0,clones=0,released=0,closed=false,retry=false,fail=true
         w.LanguageModel={
             availability:async()=>'downloadable',
@@ -68,16 +69,24 @@ async function test(){
                             destroy(){released++},
                             async prompt(prompt,{responseConstraint:schema}){
                                 if(schema.properties.ready)return '{"ready":true}'
-                                const facts=JSON.parse(prompt.split('Input data follows.\n').pop())
+                                const facts=JSON.parse(prompt.split('Input data follows.\n').pop().split('\n')[0])
+                                const request=prompt.split('Latest edit request:\n')[1]?.split('\n')[0]
+                                requests.push({request,facts,schema})
                                 if(schema.properties.updates)return JSON.stringify({updates:[
                                     {key:'OI-003',kind:'Reported sent',quote:'servicing brief is attached'},
                                     {key:'OI-003',kind:'Reported sent',quote:'invented'}
                                 ]})
-                                if(schema.properties.subject){
-                                    if(!facts.corrections)return JSON.stringify({lead:'Checking in.',subject:'Update',ask:'Please send an update by Friday.'})
+                                if(request==='Shorten the opening'){
+                                    if(!facts.corrections)return JSON.stringify({lead:'I need it by Friday.'})
                                     retry=true
-                                    return JSON.stringify({lead:'Just checking in.',subject:'Schedule update',ask:'Could you share an update?'})
+                                    return JSON.stringify({lead:'Just checking in.'})
                                 }
+                                if(request==='Shorten the subject')return JSON.stringify({subject:'Schedule update'})
+                                if(request==='Make it warmer'){
+                                    if(!facts.corrections)return JSON.stringify({lead:facts.current.lead,ask:facts.current.ask})
+                                    return JSON.stringify({lead:'Thanks for your help with this.',ask:'Could you share an update when convenient?'})
+                                }
+                                if(request==='Make it more formal')return JSON.stringify({lead:facts.current.lead.toUpperCase(),ask:facts.current.ask+'!'})
                                 const lead=facts.stage==='Escalate'?'I am escalating these items.':'Checking in.'
                                 const ask=facts.stage==='Friendly'?'Could you share an update?':'Please confirm a delivery date.'
                                 return JSON.stringify({lead,ask})
@@ -108,6 +117,31 @@ async function test(){
         assert.equal(q('.letter textarea').value,original)
         q('[data-apply]').click()
         assert.equal(q('.letter textarea').value,'Just checking in.')
+        const edit=async text=>{
+            q('.composer textarea').value=text
+            await q('.composer').onsubmit({preventDefault(){}})
+        }
+        assert.deepEqual([...requests[0].schema.required],['lead'])
+        assert(requests[1].facts.corrections.join().includes('Friday'))
+        const ask=q('[aria-label="Request"]').value
+        await edit('Shorten the subject')
+        assert.deepEqual([...requests.at(-1).schema.required],['subject'])
+        q('[data-apply]').click()
+        assert.equal(q('[aria-label="Subject"]').value,'Schedule update')
+        assert.equal(q('[aria-label="Request"]').value,ask)
+        await edit('Make it warmer')
+        assert.equal(requests.at(-1).request,'Make it warmer')
+        assert(requests.at(-1).facts.corrections.join().includes('unchanged'))
+        assert.equal(requests.at(-1).facts.current.subject,'Schedule update')
+        q('[data-apply]').click()
+        assert.equal(q('.letter textarea').value,'Thanks for your help with this.')
+        await edit('Make it more formal')
+        assert.equal(requests.filter(r=>r.request==='Make it more formal').length,2)
+        assert.equal(w.document.querySelectorAll('.revision').length,3)
+        assert.match(q('.thread .warn').textContent,/two attempts/)
+        assert(!q('[data-apply]'))
+        assert.equal(q('.letter textarea').value,'Thanks for your help with this.')
+        console.log('Passed latest instruction, precise edits, duplicate retry and repeated output rejection.')
         w.navigate('Replies')
         q('#person').value='Avery Stone'
         q('#reply').value='The servicing brief is attached.'

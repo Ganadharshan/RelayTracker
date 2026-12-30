@@ -25,13 +25,14 @@ const slider=()=>q('.tone-strip input')
 const change=(el,value)=>{el.value=value;el.dispatchEvent(new w.Event('input',{bubbles:true}))}
 const lead=()=>q('.letter textarea')
 const facts=q('.letter .facts').textContent
+assert.equal(q('.tone-strip output').textContent,'Neutral')
 const subject=q('.mail input').value
 const recipient=q('.mail h2').textContent
 change(lead(),'Checking in about the outstanding work.')
 change(q('[aria-label="Your note"]'),'Thank you for your help.')
 const baseline=lead().value
 const versions=new Set()
-for (const [value,label] of ['Warm','Courteous','Original','Concise','Direct'].entries()) {
+for (const [value,label] of ['Warm','Courteous','Neutral','Concise','Direct'].entries()) {
     change(slider(),value)
     assert.equal(slider().getAttribute('aria-valuetext'),label)
     versions.add(lead().value+' '+q('[aria-label="Request"]').value)
@@ -42,6 +43,9 @@ for (const [value,label] of ['Warm','Courteous','Original','Concise','Direct'].e
 }
 assert.equal(versions.size,5)
 change(slider(),2)
+assert.equal(q('.tone-strip output').textContent,'Neutral')
+assert.notEqual(lead().value,baseline)
+q('[id^=restoreTone]').click()
 assert.equal(lead().value,baseline)
 q('[id^=compareTones]').click()
 assert(modal.open)
@@ -50,7 +54,7 @@ assert.equal(panels.length,2)
 assert(modal.textContent.includes(recipient))
 for(const panel of panels)assert.equal(panel.querySelector('.facts').textContent,facts)
 const right=panels[1].querySelector('select')
-assert(right.options[2].disabled)
+assert(right.options[5].disabled)
 right.value='0'
 right.onchange()
 const warm=panels[1].querySelector('.tone-wording').textContent
@@ -68,6 +72,9 @@ assert(q('.mail .Friendly') && q('.mail .Firm'))
 q('#compareRecipients').click()
 assert.equal(slider().value,'4')
 change(slider(),2)
+assert.equal(q('.tone-strip output').textContent,'Neutral')
+assert.notEqual(lead().value,baseline)
+q('[id^=restoreTone]').click()
 assert.equal(lead().value,baseline)
 q('.queue button:not([aria-current])').click()
 assert.notEqual(q('.mail h2').textContent,recipient)

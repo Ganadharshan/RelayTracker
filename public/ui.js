@@ -162,7 +162,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=13';
+        script.src = '/' + name + '.js?v=14';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -460,7 +460,7 @@ function mountEditor(n) {
         log.innerHTML = thread.turns.map(t => `<div class="my-message">${esc(t.prompt)}</div>
           <div class="revision"><b>${esc(t.subject)}</b><p>${esc(t.lead)}</p>
           <small>${d.keys.length===1?'Item unchanged':d.keys.length+' items unchanged'}</small><p>${esc(t.ask)}</p>
-          ${t.applied?'<small>Applied to draft</small>':t===latest&&!thread.busy&&!t.stale?'<button type="button" class="primary" data-apply>Apply changes</button>':''}</div>`).join('') +
+          ${t.applied?'<small>Applied to draft</small>':t===latest&&!thread.busy&&!thread.error&&!t.stale?'<button type="button" class="primary" data-apply>Apply changes</button>':''}</div>`).join('') +
           (thread.busy?`<div class="my-message">${esc(thread.busy)}</div><small class="thinking">Revising and checking…</small>`:'') +
           (thread.error?`<p class="warn">${esc(thread.error)}</p>`:'')
         log.scrollTop = log.scrollHeight
@@ -512,6 +512,12 @@ function mountEditor(n) {
         paint()
         try {
             const answer = await call('model',{config:model,task:'chat',name:d.name,style:prompt,current,history})
+            if(model.provider==='nano' && follow && !/\b(restore|revert|undo|previous|original)\b/i.test(prompt)){
+                const signature=t=>[t.subject,t.lead,t.ask].map(v=>v.toLowerCase().replace(/[\s\p{P}]+/gu,'')).join('|')
+                if(thread.turns.slice(-4).some(t=>signature(t)===signature(answer))){
+                    throw Error('Gemini Nano repeated an earlier version. Your draft is unchanged. Try specifying a phrase to add or remove.')
+                }
+            }
             thread.turns.push({...answer,prompt,original,history})
         } catch(error) {
             thread.error = error.message
@@ -549,30 +555,34 @@ function resizeLetters() {
 }
 
 // Tone is a wording choice, independent of the register's reminder stage.
-const toneNames = ['Warm', 'Courteous', 'Original', 'Concise', 'Direct']
-const toneKeys = ['Warmer', 'Courteous', null, 'Shorter', 'More direct']
+const toneNames = ['Warm', 'Courteous', 'Neutral', 'Concise', 'Direct', 'My wording']
+const toneKeys = ['Warmer', 'Courteous', 'Neutral', 'Shorter', 'More direct']
 const toneMemory = new WeakMap()
 
 function toneWords(d, state, position) {
-    return position === 2 ? state.original : d.quick[toneKeys[position]]
+    return position === 5 ? state.original : d.quick[toneKeys[position]]
 }
 
 function syncTone(n) {
     const d = data.drafts[n]
     const {lead,ask,source} = draftPayload(n,'check')
     let state = toneMemory.get(d)
-    // Manual and chat revisions become the new middle stop, including unsaved work.
+    // Keep manual and chat revisions separate from the five presets.
     const current = state && toneWords(d,state,state.position)
     if (!current || current[0] !== lead || current[1] !== ask) {
-        state = {original:[lead,ask],source,position:2}
+        const match = toneKeys.findIndex(k=>d.quick[k][0]===lead && d.quick[k][1]===ask)
+        state = {original:[lead,ask],source,position:match<0?5:match}
         toneMemory.set(d,state)
     }
     const slider = $('tone'+n)
     if (slider) {
-        slider.value = state.position
-        slider.setAttribute('aria-valuetext',toneNames[state.position])
-        slider.style.setProperty('--position',state.position*25+'%')
-        $('toneLabel'+n).textContent = toneNames[state.position]
+        const stop=state.position===5?2:state.position
+        $('restoreTone'+n).hidden=lead===state.original[0] && ask===state.original[1]
+        slider.value = stop
+        const label = state.position===5 && state.source==='Built-in writer' ? 'Neutral' : toneNames[state.position]
+        slider.setAttribute('aria-valuetext',label)
+        slider.style.setProperty('--position',stop*25+'%')
+        $('toneLabel'+n).textContent = label
     }
     return state
 }
@@ -588,7 +598,7 @@ function setTone(n,position) {
     opening.value=lead
     $('ask'+n).value=ask
     opening.dataset.original=JSON.stringify([lead,ask])
-    opening.dataset.writer=position===2 ? state.source : 'Tone preset · '+toneNames[position]
+    opening.dataset.writer=position===5 ? state.source : 'Tone preset · '+toneNames[position]
     dirty(n)
 }
 
@@ -597,6 +607,8 @@ function bindTone(n) {
     if(!slider)return
     syncTone(n)
     slider.oninput=()=>setTone(n,Number(slider.value))
+    $('neutralTone'+n).onclick=()=>setTone(n,2)
+    $('restoreTone'+n).onclick=()=>setTone(n,5)
     $('compareTones'+n).onclick=()=>compareTones(n)
 }
 
@@ -629,7 +641,7 @@ function compareTones(n) {
             const words=toneWords(draft,state,position)
             panel.querySelectorAll('.tone-wording').forEach((p,j)=>p.textContent=words[j])
             const use=panel.querySelector('button')
-            use.textContent=position===state.position?'Keep current wording':'Use '+toneNames[position].toLowerCase()+' wording'
+            use.textContent=position===state.position?'Keep current wording':position===5?'Restore my wording':'Use '+toneNames[position].toLowerCase()+' wording'
             use.onclick=()=>{
                 modal.close()
                 if(data.drafts[n]===draft && $('tone'+n))setTone(n,position)
@@ -680,10 +692,11 @@ function cards() {
  <dl><dt>To</dt><dd>${esc(d.email)}</dd>${d.copy?`<dt>Copy</dt><dd>${esc(d.copyName)}, ${esc(d.copy)}</dd>`:''}<dt>From</dt><dd>${esc(d.owners.join(' and '))}</dd><dt>Subject</dt><dd>${locked?`<b>${esc(d.subject)}</b>`:`<input id="subject${n}" aria-label="Subject" maxlength="150" value="${esc(buffer.subject??d.subject)}" oninput="dirty(${n})">`}</dd></dl>
  ${locked?'':`<div class="quick" role="group" aria-label="Quick edits">${compare?Object.keys(d.quick).map(q=>`<button onclick="quickEdit(${n},'${q}')">${q}</button>`).join(''):`
  <div class="tone-strip">
-   <div class="spread"><label for="tone${n}">Tone · <output id="toneLabel${n}">Original</output></label><button id="compareTones${n}">Compare tones</button></div>
+   <div class="spread"><label for="tone${n}">Tone · <output id="toneLabel${n}">Neutral</output></label><button id="compareTones${n}">Compare tones</button></div>
    <input type="range" min="0" max="4" step="1" value="2" id="tone${n}" aria-label="Email tone" aria-describedby="toneHint${n}">
-   <div class="tone-scale" aria-hidden="true"><span>Warm</span><span>Original</span><span>Direct</span></div>
-   <small id="toneHint${n}">Slide to change the opening and request. Return to the centre to restore your wording.</small>
+   <div class="tone-scale"><span>Warm</span><button class="link" id="neutralTone${n}">Neutral</button><span>Direct</span></div>
+   <small id="toneHint${n}">Slide to change the opening and request. Choose Neutral for a balanced tone.</small>
+   <button hidden class="link" id="restoreTone${n}">Restore my wording</button>
  </div>`}<button id="addNote${n}" ${buffer.extra?'hidden':''} onclick="openNote(${n})">Add a note</button></div>`}
  ${d.hold?'<p class="warn">On hold. '+esc(d.fix)+'</p>':''}
  <div class="letter"><p>Hi ${esc(name.split(' ')[0])},</p>

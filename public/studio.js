@@ -54,7 +54,13 @@ async function nanoAnswer(config, request) {
     try {
         // Each recipient and correction gets a fresh context, with no shared prompt history.
         session = await base.clone()
-        const prompt = request.instructions + '\nReturn only a JSON object. Input data follows.\n' + JSON.stringify(request.facts)
+        const {style, ...context} = request.facts
+        const parts = [request.instructions, 'Return only a JSON object.', 'Input data follows.', JSON.stringify(context)]
+        if (style !== undefined) {
+            parts.push('Latest edit request:', style || 'Write a fresh, clear version tailored to these items.')
+            if (context.corrections) parts.push('Required corrections:', ...context.corrections)
+        }
+        const prompt = parts.join('\n')
         const text = await session.prompt(prompt,{responseConstraint:request.schema})
         return JSON.parse(text)
     } catch(error) {

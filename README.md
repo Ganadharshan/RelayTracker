@@ -63,13 +63,13 @@ For a local installation, register a Microsoft Entra public desktop application 
 
 ### Compare wording
 
-In **Emails**, choose an editable draft. The **Tone** slider switches immediately between Warm, Courteous, Original, Concise and Direct. These are local wording presets. The centre restores the opening and request you started with, including manual or chat edits. The presets do not change the reminder stage, recipient, subject, item lines or personal note.
+In **Emails**, choose an editable draft. The **Tone** slider switches immediately between Warm, Courteous, Neutral, Concise and Direct. These are local wording presets. The centre applies a neutral version. **Restore my wording** brings back the opening and request from before the preset, including unsaved manual or chat edits. The presets do not change the reminder stage, recipient, subject, item lines or personal note.
 
 **Compare tones** shows two versions of the same email. Choose the wording on either side, or close the preview to leave the draft untouched. Save or approve separately. **Compare recipients** still shows two different emails for the demonstration.
 
 ### Edit one email
 
-In **Email editor**, type a request like “Keep the opening, but make the request more direct.” Press Enter to send or Shift + Enter for a new line. Refine the preview with follow-up messages, then select **Apply changes**. Review the draft and choose **Save edits** or **Approve**. To start fresh, use **Clear chat**. Each draft has its own conversation. The batch writer remains available for eligible drafts.
+In **Email editor**, type a request like “Keep the opening, but make the request more direct.” Press Enter to send or Shift + Enter for a new line. Refine the preview with follow-up messages, then select **Apply changes**. Review the draft and choose **Save edits** or **Approve**. To start fresh, use **Clear chat**. Each draft has its own conversation. The batch writer remains available for eligible drafts. Gemini Nano retries unchanged wording once. If the retry repeats the draft, Relay keeps your work and explains what happened.
 
 Chat requests include the current subject, opening, request, and up to four recent instructions. The editor leaves recipients, item lines and your added note in place. Cloud connections use your account. Developer keys stay in memory for this tab. Requests include item details and notes. Each email still requires approval.
 

@@ -732,7 +732,14 @@ def handle(p):
             with models._guard:
                 models._sessions.pop(p.get("session"), None)
             return {"ok": True}
-        return models.preview(p, current(raw, state))
+        view = current(raw, state)
+        if p.get("config", {}).get("provider") == "nano" and p.get("name"):
+            # Batch rewrites must start from the saved version, including prior model edits.
+            saved = state["reviews"].get(p["name"], {})
+            for draft in view["drafts"]:
+                if draft["name"] == p["name"] and draft["keys"] == saved.get("keys"):
+                    draft.update(saved)
+        return models.preview(p, view)
     if op == "action":
         response = apply(raw, state, p)
         if response is not None:
