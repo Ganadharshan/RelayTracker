@@ -221,8 +221,8 @@ const projectDesk = (() => {
       <div class="rd-tools" style="margin-top:14px">
       <button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
       <button data-group="name" aria-pressed="${grouping==='name'}">By person</button>
-      <input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Live search by person or item">
-      <button id="rd-submit" type="button" class="primary" aria-controls="rd-groups">Search</button>
+      <div class="register-search"><input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Search people or items">
+      <button id="rd-submit" type="button" class="primary" aria-controls="rd-groups">Search</button></div>
       <select id="rd-project" aria-label="Project"><option value="">All projects</option>${byName(rows,'project').map(([name])=>`<option ${focus===name?'selected':''}>${esc(name)}</option>`).join('')}</select>
       <select id="rd-stage" aria-label="Stage"><option value="">All stages</option>${[...new Set(rows.map(r=>r.stage))].sort().map(s=>'<option>'+esc(s)+'</option>').join('')}</select>
       <button data-clear>Clear</button></div></section>

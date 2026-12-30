@@ -6,7 +6,7 @@ from pathlib import Path
 from io import BytesIO
 from collections import defaultdict
 from zipfile import ZipFile
-import json, re, webbrowser, sys
+import errno, json, re, socket, webbrowser
 from writer import compose
 import openpyxl
 
@@ -222,7 +222,7 @@ import intelligence as ai
 
 HOME = Path(os.getenv("RELAY_HOME", str(Path.home() / ".relay")))
 LOCK = threading.RLock()
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
 NAMES = [
     "Days between reminders",
     "Reminders before escalation",
@@ -424,6 +424,21 @@ def transact(db, path, body):
     return present(current(raw, state), state, identity)
 
 
+class RelayServer(ThreadingHTTPServer):
+    # Windows lets a second listener share a busy port with SO_REUSEADDR.
+    # Reserve this instance's address exclusively there instead.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    @property
+    def authority(self):
+        return f"127.0.0.1:{self.server_port}"
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, data, mime, status=200):
         self.send_response(status)
@@ -440,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
             "/ui.js": "ui.js",
             "/studio.js": "studio.js",
             "/design.css": "design.css",
-        }.get(self.path)
+        }.get(self.path.partition("?")[0])
         if not filename:
             return self.send_error(404)
         self.reply(
@@ -458,8 +473,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (
-            self.headers.get("Host") != "127.0.0.1:8765"
-            or self.headers.get("Origin") not in (None, "http://127.0.0.1:8765")
+            self.headers.get("Host") != self.server.authority
+            or self.headers.get("Origin") not in (None, "http://" + self.server.authority)
             or self.headers.get("X-Relay") != "2"
             or self.path not in ["/load", "/action", "/export", "/model"]
         ):
@@ -495,15 +510,31 @@ class Handler(BaseHTTPRequestHandler):
             )
 
 
+def start_server():
+    try:
+        return RelayServer(("127.0.0.1", 8765), Handler)
+    except OSError as error:
+        if error.errno not in (errno.EADDRINUSE, errno.EACCES):
+            raise
+        print("Port 8765 is unavailable. An older copy may still be running.", flush=True)
+        # Ask the operating system to allocate a free port without a check/bind race.
+        return RelayServer(("127.0.0.1", 0), Handler)
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Relay project controls")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
-    url = "http://127.0.0.1:8765"
-    print("Open", url, flush=True)
-    if not args.quiet:
-        webbrowser.open(url)
-    server.serve_forever()
+    with start_server() as server:
+        url = f"http://{server.authority}/"
+        print("Running Relay 3.1 from", ROOT, flush=True)
+        print("Open", url, flush=True)
+        print("Use this address, even if another Relay tab is open. Press Ctrl+C to stop.", flush=True)
+        if not args.quiet:
+            webbrowser.open(url, new=2)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

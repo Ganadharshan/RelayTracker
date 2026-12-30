@@ -93,7 +93,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js';
+        script.src = '/' + name + '.js?v=3.1';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];

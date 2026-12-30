@@ -2,7 +2,15 @@
 
 Relay is a single-user hackathon prototype for fictional records. Use the original Project 1 sample data.xlsx separately. It never sends mail.
 
-## Start in five minutes
+## Open Relay 3.1
+
+Extract the entire download into a **new folder**. On Windows with Python installed, double-click **Start Relay.cmd** inside the extracted folder. The launcher checks for dependencies, installs them in a local virtual environment if missing, and starts the copy beside it. On macOS or Linux use the terminal instructions below.
+
+Use the **new tab** showing **Relay 3.1**. An older copy may still be listening on port 8765. In that case Relay opens another local address automatically. If the tab does not open, copy the address printed in the terminal. Do not reuse a bookmark or open index.html directly.
+
+Load the workbook, choose **Overdue**, and type **Avery**. The original sample has four overdue items for Avery. The list updates as you type. **Search** and **Enter** also apply the text immediately. **Clear** restores the full list.
+
+## Manual start
 
 Extract this folder. Install Python 3.11 or 3.12 and open a terminal in the folder containing app.py. Use the following commands in Windows PowerShell.
 
@@ -21,7 +29,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Load the supplied workbook at http://127.0.0.1:8765. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
+Load the supplied workbook in the newly opened Relay 3.1 tab. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
 
 ## Your first reminder
 
