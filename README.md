@@ -23,6 +23,15 @@ python app.py
 
 Load the supplied workbook at http://127.0.0.1:8765. Keep the terminal open. Use Control + C to stop. For a fresh demonstration, start with an unused local workspace by setting the RELAY_HOME environment variable to a new folder before launching. This setting affects the project database only.
 
+## Your first reminder
+
+1. Choose the original Excel file or drag it onto the opening screen.
+2. Click **Review drafts**. The first view shows one person. Use **Compare drafts** for a side-by-side view on a wide screen. **Next to review** skips held and completed drafts.
+3. Edit the opening and request directly or use **Rewrite with my model**. Expand the checks to see why a draft needs attention. Save your edits or approve after reading the message.
+4. Expand **Inspect source items** to mark work received. Use **Export Excel** to save the changed register. The **More** menu contains data issues, upcoming items, statistics, activity and settings.
+
+The dashboard, statistics and writing panel load only when needed. The scroll and pointer effects respect the operating system’s reduced motion setting. The app works without connecting an external model.
+
 ## Choose a history location before creating the workbook
 
 **Shared Microsoft 365 history.** Have one person choose a dedicated file name in an access-controlled, shared OneDrive or SharePoint folder already synced to the computer. Close Relay. Replace the example below with the full local synced path. Use this command in place of the last start command each time. Other team members must use their own synced paths to that same file.
@@ -60,7 +69,19 @@ The original due date anchors the score. The confirmed date measures a separate 
 
 The local neural writer trains on 24 synthetic combinations of stage, audience, plurality and blocking context. It uses constrained word generation and checks the result against expected wording. The local reply matcher uses keywords. Neither requires an account.
 
-For more varied prose and reply interpretation, set OPENAI_API_KEY privately in the launching environment and restart. RELAY_MODEL optionally overrides gpt-4.1-mini. Never commit credentials. Choose **Rewrite with OpenAI** or **Analyze with OpenAI** and confirm. The former sends fictional item descriptions, blockers, audience and stage. The latter sends the fictional reply and open item descriptions and references. Usage can incur charges. Statistics never go to OpenAI. If a request fails, the user can continue locally.
+### Connect a writing model
+
+Open **Drafts → Connect your model**. Choose one of the following.
+
+- **OpenAI** requires a developer key and a model that supports structured chat responses. Enter the key in the connection dialog or set OPENAI_API_KEY privately before launching. The suggested model is gpt-4.1-mini. Usage may incur charges.
+- **Ollama** uses a local server at 127.0.0.1 on port 11434. Start the service and install a chat model first.
+- **LM Studio** uses a local server at 127.0.0.1 on port 1234. Load a chat model and start its server first.
+
+For either local option, choose **Find local models** or type the exact model name. Use only a local server token if required. Choose a model that can follow instructions and produce structured responses. Test and connect sends a sample prompt without workbook content. A local endpoint can still use a cloud-backed model, so check your provider settings.
+
+Choose a tone and describe your preference, for example “Keep this to two short sentences and thank them for their help.” Preview sends those instructions, the stage, audience type, item descriptions and blocking details to the selected service. Only use fictional material. Review the proposed opening and request. Choose **Keep original** or **Use this wording**. Accepting a suggestion fills the editor. Save or approve separately. Approval never sends mail.
+
+The dialog key stays in tab memory and passes through the local server for each call. Disconnect or reload to clear it. Never save a key in source files. The connection applies to drafts only. Optional OpenAI reply analysis uses OPENAI_API_KEY from the server environment and RELAY_MODEL if set. Local reply matching works without credentials.
 
 ## Verify
 
@@ -69,6 +90,7 @@ Run the following in the configured Python environment using the original file l
 ```sh
 python test_relay.py "path/to/Project 1 sample data.xlsx"
 python test_actions.py "path/to/Project 1 sample data.xlsx"
+python test_models.py "path/to/Project 1 sample data.xlsx"
 python test_ledger.py
 ```
 

@@ -265,8 +265,21 @@ def empty():
     return dict(version=0, received=[], notes={}, history=[], reviews={}, options={})
 
 
+from functools import lru_cache
+from copy import deepcopy
+
+
+@lru_cache(maxsize=2)
+def calculated(raw, changes):
+    received, options, notes = json.loads(changes)
+    return process(raw, received, False, options, notes)
+
+
 def current(raw, state):
-    return process(raw, state["received"], False, state["options"], state["notes"])
+    changes = json.dumps(
+        [state["received"], state["options"], state["notes"]], sort_keys=True
+    )
+    return deepcopy(calculated(raw, changes))
 
 
 def present(data, state, identity):
@@ -419,6 +432,10 @@ def transact(db, path, body):
     raw, state = result[0], json.loads(result[1])
     if path != "/load" and state["version"] != p["revision"]:
         raise ValueError("Workbook changed. Reload the original to refresh.")
+    if path == "/model":
+        import models
+
+        return models.preview(p, current(raw, state))
     if path == "/ledger":
         import ledger
 
@@ -448,6 +465,8 @@ class Handler(BaseHTTPRequestHandler):
             "/stats.js": "stats.js",
             "/dashboard.js": "dashboard.js",
             "/ui.js": "ui.js",
+            "/studio.js": "studio.js",
+            "/design.css": "design.css",
         }.get(self.path)
         if not filename:
             return self.send_error(404)
@@ -456,7 +475,11 @@ class Handler(BaseHTTPRequestHandler):
             (
                 "text/html; charset=utf-8"
                 if filename.endswith("html")
-                else "text/javascript; charset=utf-8"
+                else (
+                    "text/css; charset=utf-8"
+                    if filename.endswith(".css")
+                    else "text/javascript; charset=utf-8"
+                )
             ),
         )
 
@@ -465,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
             self.headers.get("Host") != "127.0.0.1:8765"
             or self.headers.get("Origin") not in (None, "http://127.0.0.1:8765")
             or self.headers.get("X-Relay") != "2"
-            or self.path not in ["/load", "/action", "/export", "/ledger"]
+            or self.path not in ["/load", "/action", "/export", "/ledger", "/model"]
         ):
             return self.send_error(403)
         try:
@@ -473,7 +496,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 5000000:
                 raise ValueError("Use a workbook under five megabytes.")
             body = self.rfile.read(size)
-            with LOCK:
+            from contextlib import nullcontext
+
+            with nullcontext() if self.path == "/model" else LOCK:
                 db = connect()
                 try:
                     with db:
