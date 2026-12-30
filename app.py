@@ -36,7 +36,6 @@ def process(raw, received=(), export=False, options=None, notes=None):
             if row[0].value in options:
                 row[1].value = options[row[0].value]
     notes_by_key = notes or {}
-    completed = []
     settings = {r[0]: r[1] for r in book["Settings"].values}
     today = day(settings["Today"])
     gap, threshold, window = [
@@ -83,26 +82,6 @@ def process(raw, received=(), export=False, options=None, notes=None):
         if key in notes_by_key:
             notes_text = "\n".join(filter(None, [notes, *notes_by_key.get(key, [])]))
             sheet.cell(n, 18).value = notes_text
-        if status == "Received" or (status == "Open" and key in received):
-            actual = day(got) if status == "Received" else today
-            if (
-                day(asked)
-                and day(due)
-                and actual
-                and day(asked) <= day(due)
-                and day(asked) <= actual
-            ):
-                completed.append(
-                    dict(
-                        key=key,
-                        name=name,
-                        item=item,
-                        project=project,
-                        start=str(day(asked)),
-                        due=str(day(due)),
-                        actual=str(actual),
-                    )
-                )
         if status != "Open":
             continue
         if key in received:
@@ -228,7 +207,6 @@ def process(raw, received=(), export=False, options=None, notes=None):
             )
         )
     return dict(
-        completed=completed,
         today=str(today),
         gap=gap,
         threshold=threshold,
@@ -436,10 +414,6 @@ def transact(db, path, body):
         import models
 
         return models.preview(p, current(raw, state))
-    if path == "/ledger":
-        import ledger
-
-        return ledger.run(p, current(raw, state))
     if path == "/export":
         return process(raw, state["received"], True, state["options"], state["notes"])
     if path == "/action":
@@ -462,7 +436,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         filename = {
             "/": "index.html",
-            "/stats.js": "stats.js",
             "/dashboard.js": "dashboard.js",
             "/ui.js": "ui.js",
             "/studio.js": "studio.js",
@@ -488,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
             self.headers.get("Host") != "127.0.0.1:8765"
             or self.headers.get("Origin") not in (None, "http://127.0.0.1:8765")
             or self.headers.get("X-Relay") != "2"
-            or self.path not in ["/load", "/action", "/export", "/ledger", "/model"]
+            or self.path not in ["/load", "/action", "/export", "/model"]
         ):
             return self.send_error(403)
         try:
@@ -527,12 +500,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Relay project controls")
     parser.add_argument("--quiet", action="store_true")
-    parser.add_argument(
-        "--ledger", help="Absolute path to the shared encrypted Excel file"
-    )
     args = parser.parse_args()
-    if args.ledger:
-        os.environ["RELAY_LEDGER"] = args.ledger
     server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
     url = "http://127.0.0.1:8765"
     print("Open", url, flush=True)

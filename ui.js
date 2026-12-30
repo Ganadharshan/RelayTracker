@@ -114,7 +114,6 @@ async function startWriter(n, config = false) {
 let compare = false
 
 function go(t) {
-    if (tab == 'Statistics' && window.lockStats) lockStats()
     tab = t;
     render();
     window.scrollTo(0, 0)
@@ -122,7 +121,7 @@ function go(t) {
 
 function render() {
     const menus = ['Overview', 'Overdue', 'Drafts', 'Replies']
-    const other = ['Data issues', 'Due soon', 'Statistics', 'Activity', 'Settings']
+    const other = ['Data issues', 'Due soon', 'Activity', 'Settings']
     $('heading').innerHTML = '<div class="spread"><h1>' + esc(tab) + '</h1><small>' + data.today + ' · ' + data.total + ' items · ' + data.rows.length + ' open · ' + data.gap + ' days between reminders' + (data.custom ? ' · Custom rules' : '') + '</small></div>'
     $('nav').hidden = false
     $('nav').innerHTML = menus.map(t => '<button class="' + (tab == t ? 'active' : '') + '" data-tab="' + t + '">' + t + '</button>').join('') + '<select aria-label="More tools" onchange="if(this.value)go(this.value)"><option value="">More</option>' + other.map(t => '<option ' + (tab == t ? 'selected' : '') + '>' + t + '</option>').join('') + '</select>'
@@ -140,11 +139,6 @@ function render() {
                 go('Drafts')
             } else go('Data issues')
         }
-    } else if (tab == 'Statistics') {
-        $('view').innerHTML = '<p class="panel">Loading statistics…</p>'
-        lazy('stats').then(() => {
-            if (tab == 'Statistics') statsPage()
-        }).catch(e => notify(e.message))
     } else if (tab == 'Drafts') cards()
     else if (tab == 'Replies') replies()
     else if (tab == 'Settings') settings()
@@ -154,7 +148,7 @@ function render() {
 
 function receipt(key) {
     const r = data.rows.find(i => i.key == key)
-    if (confirm('Record receipt of ' + r.item + ' on ' + data.today + '? Any affected draft will be rebuilt. Import completed deliveries in Statistics to update history.')) {
+    if (confirm('Record receipt of ' + r.item + ' on ' + data.today + '? Any affected draft will be rebuilt.')) {
         pair = [];
         act({
             action: 'receive',
@@ -168,7 +162,7 @@ function settings() {
  <div class="line"><button class="primary">Apply rules</button><button type="button" onclick="changeRules(true)">Restore workbook rules</button></div></form><p class="muted">Changing rules rebuilds all drafts and clears current approvals. Decisions remain in Activity. Export saves the new settings.</p></div>
  <div class="panel"><h2>Writing and privacy</h2><p class="info">Connect a writing model in Drafts · OpenAI for replies ${data.cloud?'available on request':'not configured'}</p>
  <p>Relay inserts the register facts directly. Each draft has an editable opening and request. Check both for unsupported statements before approval.</p>
- <p>To enable optional OpenAI reply analysis, set OPENAI_API_KEY before starting Relay. Only select those actions with fictional material.</p><p>Project data stays in a local database. Statistics use a separate password-encrypted workbook. Set RELAY_LEDGER to its full path in your synced Microsoft 365 folder.</p></div></div>`
+ <p>To enable optional OpenAI reply analysis, set OPENAI_API_KEY before starting Relay. Only select those actions with fictional material.</p><p>Project data stays in a local database.</p></div></div>`
     $('rules').onsubmit = e => {
         e.preventDefault();
         changeRules(false)

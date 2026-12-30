@@ -167,19 +167,33 @@ const projectDesk = (() => {
     function register() {
         const rows = subset()
         $('view').innerHTML = styles + `<div class="rd"><section class="panel">
-      <div class="spread"><h2>${esc(tab)}</h2><span id="rd-summary" class="muted"></span></div>
+      <div class="spread"><h2>${esc(tab)}</h2><span id="rd-summary" role="status" class="muted"></span></div>
       <small>${tab==='Data issues'?'Correct these details in the source workbook before reloading.':tab==='Due soon'?'Open items from today through the next '+plural(data.window,'day')+'. No reminders yet.':'Expand an item timeline to see the recorded dates and notes.'}</small>
       <div class="rd-tools" style="margin-top:14px">
       <button data-group="project" aria-pressed="${grouping==='project'}">By project</button>
       <button data-group="name" aria-pressed="${grouping==='name'}">By person</button>
-      <input type="search" id="rd-search" aria-label="Search register" placeholder="Search people, items or blockers">
+      <input type="search" id="rd-search" aria-label="Search register" autocomplete="off" aria-controls="rd-groups" placeholder="Type to filter people or items">
       <select id="rd-project" aria-label="Project"><option value="">All projects</option>${byName(rows,'project').map(([name])=>`<option ${focus===name?'selected':''}>${esc(name)}</option>`).join('')}</select>
       <select id="rd-stage" aria-label="Stage"><option value="">All stages</option>${[...new Set(rows.map(r=>r.stage))].sort().map(s=>'<option>'+esc(s)+'</option>').join('')}</select>
       <button data-clear>Clear</button></div></section>
       <div id="rd-groups" class="rd"></div></div>`
         focus = ''
         bind()
-        $('rd-search').oninput = list
+        const search = $('rd-search')
+        let lastQuery = search.value
+        function filterNow() {
+            if (lastQuery === search.value) return
+            lastQuery = search.value
+            list()
+        }
+        // Update only the results, keeping keyboard focus and selection in the field.
+        for (const event of ['input', 'keyup', 'search', 'change', 'compositionend']) {
+            search.addEventListener(event, filterNow)
+        }
+        $('view').querySelector('[data-clear]').addEventListener('click', () => {
+            lastQuery = ''
+            search.focus()
+        })
         $('rd-stage').onchange = $('rd-project').onchange = list
         list()
     }
