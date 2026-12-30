@@ -21,9 +21,11 @@ A browser tab opens. Choose the Project 1 sample workbook and you should see 24 
 ## A quick tour
 
 - **Overview** plots every late item by project, and lists the work those items are holding up. Drag the slider under the chart to see the next two weeks if nobody replies.
+- **Overview → Weekly project summary** covers each project, including projects without overdue items. It lists receipts for the seven days ending on the workbook date, overdue work, due dates from today through the next seven days and data issues. Copy or download the summary. It is independent of the shorter heads-up window.
+- **Overview → Due today** opens the heads-up list. The original workbook has one item due today and three more in the next three days.
 - **Items** shows what's overdue, by project or by person. Mark something received and it leaves the list.
 - **Emails** has the reminders, from friendly to firm. Change the subject or the wording, pick a shorter or warmer version, add a note, then approve. Once you've sent it yourself, mark it as sent and Relay waits for the configured interval before asking again.
-- **Replies** takes a pasted reply and suggests which items it's about.
+- **Replies** lets you choose a sender and paste their reply. Connect a model there to suggest updates or use local keyword matching. Review the item and quoted evidence before saving selected notes. Mark receipt separately once the work is actually received.
 - **Person report** shows all work for one person across projects, even when a search filter is active. Download a standalone report or print it to a portable document file. Review it before sharing.
 - **Export Excel** saves everything to a new copy of the workbook.
 
@@ -84,3 +86,6 @@ Names, dates and items are copied from the workbook, and every email is checked 
 `engine/core.py` has the reminder rules. `engine/writer.py` is the small network, `engine/models.py` connects to model providers, and `engine/intelligence.py` checks the emails. The pages are in `public/`.
 
 To run a test: `python tests/test_register.py "path/to/sample.xlsx"`. The provider tests use pretend replies.
+
+
+Run the demonstration test from the project folder with Node.js and jsdom installed using `node tests/test_demo.cjs "path/to/Project 1 sample data.xlsx"`. This starts the local server, tests the four steps and checks the exported workbook in memory. The separate Nano test simulates the browser model.

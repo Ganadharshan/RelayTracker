@@ -58,6 +58,7 @@ const projectDesk = (() => {
                 grouping = 'project'
                 go(key.route)
             }
+            if ('weekly' in key) return weeklyReports(key.weekly)
             if ('summary' in key) return copySummary(key.summary)
             if ('view' in key) return go(key.view)
             if ('group' in key) {
@@ -200,11 +201,16 @@ const projectDesk = (() => {
         const overdue = data.rows.filter(r => r.late > 0)
         const people = new Set(overdue.map(r => r.name)).size
         const fixing = data.rows.filter(r => r.issues.length).length
+        const upcoming=data.rows.filter(r=>r.stage==='Upcoming')
+        const today=upcoming.filter(r=>r.late===0).length
         $('view').innerHTML = `<section class="summary"><div>
           <h2>${overdue.length ? plural(overdue.length, 'item') + ` from ${people} ${people === 1 ? 'person is' : 'people are'} overdue.` : 'Nothing is overdue.'}</h2>
           <p>${ready ? `${ready === 1 ? 'One email is' : ready + ' emails are'} written and ready for you to check.` : 'Every email that could go out has been reviewed.'}${fixing ? ` ${plural(fixing, 'item')} ${fixing === 1 ? 'needs' : 'need'} a detail fixed in the workbook.` : ''}</p><small>${data.rows.filter(r=>r.stage==='Upcoming').length} due soon · ${data.rows.filter(r=>r.stage==='Wait').length} waiting</small></div>
           ${revealButton(ready ? 'Review emails' : 'See data issues', 'nextTask')}</section>
-        <div class="rd">${overdue.length ? lateness() + stuck(overdue) : ''}</div>`
+        <div class="rd"><section class="week-tools spread">
+          <button data-route="Due soon" id="headsUp"><b>${today} due today</b>${data.window?' · '+(upcoming.length-today)+' in the next '+plural(data.window,'day'):''} ↗</button>
+          <button data-weekly="" id="weeklyButton">Weekly project summary</button></section>
+          ${overdue.length ? lateness() + stuck(overdue) : ''}</div>`
         bind()
         const host = $('view').querySelector('.rd')
         if (overdue.length) {
@@ -246,6 +252,67 @@ const projectDesk = (() => {
       ${r.copy?'<small>Escalates to '+esc(r.copyName)+'</small>':''}
       ${r.note?'<p class="rd-note">'+esc(r.note)+'</p>':''}
       <small>Register row ${r.registerRow}</small></details>`
+    }
+
+    // The weekly periods are anchored to the workbook date, independent of the heads-up setting.
+    function week(project) {
+        const dateAt = offset => new Date(Date.parse(data.today+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10)
+        const start=dateAt(-6), end=dateAt(7)
+        const belongs = r => (r.project || 'Unassigned') === project
+        const open=data.rows.filter(belongs)
+        const received=data.closed.filter(r=>belongs(r)&&r.status==='Received'&&r.date>=start&&r.date<=data.today)
+        const late=open.filter(r=>r.late>0).sort(rank)
+        const due=open.filter(r=>r.late!==null&&r.late<=0&&r.late>=-7).sort((a,b)=>a.due.localeCompare(b.due))
+        const problems=open.filter(r=>r.issues.length)
+        const item = r => [r.key,r.item,r.name].filter(Boolean).join(' · ')
+        const outstanding = r => [item(r),'Due '+r.due,r.late>0?stageName(r.stage):r.late===0?'Today':'',
+            r.resume?'Wait until '+r.resume:'',r.block?'Holding up '+r.block:''].filter(Boolean).join(' · ')
+        const sections=[
+            ['Received · '+start+' to '+data.today, received.map(r=>item(r)+' · '+r.date)],
+            ['Overdue as of '+data.today, late.map(outstanding)],
+            ['Due today and through '+end, due.map(outstanding)],
+            ['Needs review',problems.map(r=>item(r)+' · '+r.issues.join(', '))]
+        ]
+        const counts=late.length+' overdue · '+received.length+' received this week · '+due.length+' due today or in the next seven days'
+        return {counts,sections}
+    }
+
+    function weeklyReports(initial) {
+        const modal=$('weekly')
+        const projects=byName([...data.rows,...data.closed],'project').map(([name])=>name)
+        if (!projects.length) return notify('No projects in this workbook.')
+        modal.innerHTML=`<div class="spread"><h2 id="weeklyTitle">Weekly project summary</h2><button id="closeWeek">Close</button></div>
+          <label>Project<select id="weekProject">${projects.map(p=>`<option ${p===initial?'selected':''}>${esc(p)}</option>`).join('')}</select></label>
+          <div id="weekText"></div>
+          <div class="line"><button class="primary" id="copyWeek">Copy summary</button><button id="saveWeek">Download text</button></div>
+          <small role="status" id="weekStatus"></small>`
+        const select=$('weekProject')
+        $('closeWeek').onclick=()=>modal.close()
+        select.onchange=()=>{
+            const project=select.value, {counts,sections}=week(project)
+            const text=[project+' · Weekly summary · '+data.today,counts,...sections.map(([title,lines])=>
+                title+'\n'+(lines.map(line=>'• '+line).join('\n')||'None'))].join('\n\n')
+            $('weekStatus').textContent=''
+            $('weekText').innerHTML=`<p>${esc(counts)}</p>`+sections.map(([title,lines])=>
+                `<section><h3>${esc(title)}</h3>${lines.length?'<ul>'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>':'<small>None</small>'}</section>`).join('')
+            $('copyWeek').onclick=async()=>{
+                try{
+                    await navigator.clipboard.writeText(text)
+                    $('weekStatus').textContent='Copied '+project+' to the clipboard.'
+                }catch{
+                    $('weekStatus').textContent='Copying is unavailable. Download the text instead.'
+                }
+            }
+            $('saveWeek').onclick=()=>{
+                const link=document.createElement('a')
+                link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
+                link.download=project.replace(/[^a-z0-9-]+/gi,'-')+'-weekly-'+data.today+'.txt'
+                link.click()
+                setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+            }
+        }
+        select.onchange()
+        modal.showModal()
     }
 
     // A plain-text update the manager can paste into a message.
@@ -319,7 +386,7 @@ const projectDesk = (() => {
         const groups = byName(subset(), grouping)
         const indices = new Map(data.rows.map((row, index) => [row, index]))
         $('rd-groups').innerHTML = groups.map(([title, group]) => `<section class="panel">
-      <div class="spread"><h3>${esc(title)}</h3><small><span data-count></span> <span data-unit></span>, <span data-drafts></span> in emails${grouping==='project'?`<button class="link" data-summary="${esc(title)}">Copy summary</button>`:`<button class="link" data-person-report="${esc(title)}">Person report</button>`}</small></div>
+      <div class="spread"><h3>${esc(title)}</h3><small><span data-count></span> <span data-unit></span>, <span data-drafts></span> in emails${grouping==='project'?`<button class="link" data-weekly="${esc(title)}">Weekly summary</button><button class="link" data-summary="${esc(title)}">Copy snapshot</button>`:`<button class="link" data-person-report="${esc(title)}">Person report</button>`}</small></div>
       <div class="rd-table"><table><thead><tr><th style="width:36%">Item</th><th style="width:14%">${grouping==='project'?'Owed by':'Project'}</th><th style="width:11%">Due</th><th style="width:17%">Stage</th><th style="width:22%"><span class="sr">Actions</span></th></tr></thead>
       <tbody>${group.sort(rank).map(r=>{
         const index=indices.get(r)

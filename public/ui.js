@@ -162,7 +162,7 @@ const modules = {}
 function lazy(name) {
     if (!modules[name]) modules[name] = new Promise((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = '/' + name + '.js?v=12';
+        script.src = '/' + name + '.js?v=13';
         script.onload = resolve
         script.onerror = () => {
             delete modules[name];
@@ -201,7 +201,7 @@ async function offerNano(n) {
 async function startWriter(n,preferred) {
     try {
         await lazy('studio')
-        if (tab === 'Settings' || (tab === 'Drafts' && data.drafts[n])) connectWriter(n,preferred)
+        if (tab === 'Settings' || tab === 'Replies' || (tab === 'Drafts' && data.drafts[n])) connectWriter(n,preferred)
     } catch (e) {
         notify(e.message)
     }
@@ -820,12 +820,17 @@ function decision(n, action) {
 
 let draftReply = {name: '', text: ''}
 
+let replyRequest=0
 function replies() {
+    const model=typeof connection!=='undefined'&&connection
     const names = [...new Set(data.rows.map(i => i.name))].sort()
     $('view').innerHTML = `<div class="grid"><section class="panel"><h2>Paste a reply</h2>
  <label>From<select id="person">${names.map(n=>`<option ${n===draftReply.name?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label>Reply<textarea id="reply" rows="8" maxlength="6000" placeholder="The grading plan will be ready Thursday.">${esc(draftReply.text)}</textarea></label>
- <div class="line"><button class="primary" onclick="analyzeReply(false)">Suggest updates</button>${typeof connection!=='undefined'&&connection?'<button onclick="analyzeReply(true)">Suggest with connected model</button>':''}</div></section>
+ <div class="line">${model?`<button class="primary" onclick="analyzeReply(true)">Suggest with ${esc(model.label)}</button>`:'<button id="replyConnect">Connect a model</button>'}
+ <button class="${model?'':'primary'}" onclick="analyzeReply(false)">Match by keywords</button></div>
+ <small class="pad">${model?'The model receives the reply and this person’s open item descriptions.':'Use a connected model for suggested updates, or match locally by keywords.'} Review each quote before saving. A note never marks an item received.</small></section>
  <section class="panel"><h2>Suggested notes</h2><div id="suggestions"></div></section></div>`
+    if(!model)$('replyConnect').onclick=()=>startWriter()
     $('reply').oninput = $('person').onchange = () => {
         draftReply = {name: $('person').value, text: $('reply').value}
         clearSuggestions()
@@ -834,6 +839,7 @@ function replies() {
 }
 
 function clearSuggestions() {
+    replyRequest++
     replyUpdates = [];
     $('suggestions').textContent = 'Suggestions appear here for you to confirm.'
 }
@@ -842,16 +848,18 @@ async function analyzeReply(remote) {
     let reply = $('reply').value,
         name = $('person').value,
         pane = $('suggestions')
+    const request=++replyRequest
+    if(!reply.trim()){pane.textContent='Paste a reply first.';return}
     pane.textContent = 'Reading the reply…'
     try {
         const res = remote
             ? await call('model', {task: 'reply', config: connection, reply, name})
             : await call('action', {action: 'analyze', reply, name})
-        if (!pane.isConnected || $('reply').value != reply || $('person').value != name) return
+        if (request!==replyRequest || !pane.isConnected || $('reply').value != reply || $('person').value != name) return
         replyUpdates = res.updates
         pane.innerHTML = replyUpdates.map((u, i) => `<div class="info"><label><input type="checkbox" id="update${i}" checked> ${esc(u.kind)}: ${esc(data.rows.find(r=>r.key==u.key).item)}</label><small>${esc(u.key)}: “${esc(u.quote)}”</small></div>`).join('') + (replyUpdates.length ? '<button class="primary" onclick="saveNotes()">Save as notes</button>' : 'No clear match. Name the item or its ID, or update the workbook yourself.')
     } catch (e) {
-        pane.textContent = e.message
+        if(request===replyRequest)pane.textContent = e.message
     }
 }
 

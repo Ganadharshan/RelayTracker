@@ -371,3 +371,13 @@ body:not(.workspace),body:not(.workspace) header{background:var(--card)}
 .tone-pair button{margin-top:auto;align-self:flex-start}
 .tone-wording{padding:10px 12px;background:var(--select);border-radius:10px;white-space:pre-wrap}
 @media(max-width:720px){.tone-pair{grid-template-columns:1fr}.tone-pair section{padding:12px}.tone-strip input[type=range]{height:44px}}
+
+.week-tools{gap:10px;margin-bottom:-4px}
+#headsUp{color:var(--accent);background:var(--select);white-space:normal;text-align:left}
+#weekly{width:min(720px,95vw);overflow-wrap:anywhere}
+#weekly label{display:block;margin-top:16px}
+#weekProject{margin-top:6px;width:100%}
+#weekText section{border-top:1px solid var(--line);padding:12px 0}
+#weekText ul{margin:8px 0;padding-left:18px}
+#weekText li{margin:6px 0}
+#weekText>p{font-weight:500;margin:14px 0}

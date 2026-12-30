@@ -42,7 +42,7 @@ async function test(){
         window.check=()=>({data,connection})
         window.batch=writeAll
         window.picker=connectWriter
-        window.reply=()=>call('model',{config:connection,name:'Avery Stone',task:'reply',reply:'The servicing brief is attached.'})
+        window.navigate=go; window.suggest=()=>analyzeReply(true)
     `)
     try {
         await w.setup(file)
@@ -108,7 +108,16 @@ async function test(){
         assert.equal(q('.letter textarea').value,original)
         q('[data-apply]').click()
         assert.equal(q('.letter textarea').value,'Just checking in.')
-        assert.equal((await w.reply()).updates.length,1)
+        w.navigate('Replies')
+        q('#person').value='Avery Stone'
+        q('#reply').value='The servicing brief is attached.'
+        q('#reply').dispatchEvent(new w.Event('input'))
+        assert(q('#view .primary').textContent.includes('Gemini Nano'))
+        await w.suggest()
+        assert.equal(w.document.querySelectorAll('#suggestions input').length,1)
+        assert(q('#suggestions').textContent.includes('servicing brief is attached'))
+        assert(!q('#suggestions').textContent.includes('invented'))
+        w.navigate('Drafts')
         await w.batch()
         await q('#writeStart').onclick()
         assert.equal(q('#written').children.length,10)
